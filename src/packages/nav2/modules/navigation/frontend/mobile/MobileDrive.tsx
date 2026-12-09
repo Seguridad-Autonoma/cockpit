@@ -2,6 +2,11 @@ import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } fro
 import type { NavigationService, NavigationState } from "../../service/impl/NavigationService";
 
 const neutral = { x: 0, y: 0 };
+const DIRECTION_THRESHOLD = 0.2;
+
+function digitalAxis(value: number): number {
+  return Math.abs(value) >= DIRECTION_THRESHOLD ? Math.sign(value) : 0;
+}
 
 export function MobileDrive({ service, state, enabled, blockReason, canEnable, onManual, releaseKey }: {
   service: NavigationService;
@@ -50,10 +55,10 @@ export function MobileDrive({ service, state, enabled, blockReason, canEnable, o
     const radius = Math.max(1, rect.width / 2 - 16);
     const x = (event.clientX - rect.left - rect.width / 2) / radius;
     const y = (event.clientY - rect.top - rect.height / 2) / radius;
-    const scale = Math.max(1, Math.hypot(x, y));
-    const dx = Math.abs(x) < 0.08 ? 0 : x / scale;
-    const dy = Math.abs(y) < 0.08 ? 0 : y / scale;
-    setPosition({ x: dx * radius, y: dy * radius });
+    const dx = digitalAxis(x);
+    const dy = digitalAxis(y);
+    const visualRadius = radius / Math.max(1, Math.hypot(dx, dy));
+    setPosition({ x: dx * visualRadius, y: dy * visualRadius });
     service.setManualJoystick(-dy, -dx);
   };
 
@@ -74,9 +79,7 @@ export function MobileDrive({ service, state, enabled, blockReason, canEnable, o
     if (captured.current?.pointerId === event.pointerId) release();
   };
 
-  const angle = held === "stick" && stick.current
-    ? Math.round(position.x / Math.max(1, stick.current.clientWidth / 2 - 16) * state.manualSteeringAngleDeg)
-    : 0;
+  const angle = Math.sign(position.x) * state.manualSteeringAngleDeg;
   return <>
     <h2>Manual</h2>
     {!state.manualMode && <button type="button" disabled={!canEnable}
@@ -89,13 +92,18 @@ export function MobileDrive({ service, state, enabled, blockReason, canEnable, o
       <span aria-hidden="true">→</span><span aria-hidden="true">↓</span>
       <i style={{ transform: `translate(calc(-50% + ${position.x}px), calc(-50% + ${position.y}px))` }} />
     </div>
-    <p className="mobile-angle">Giro · {Math.abs(angle)}°{angle < 0 ? " izq." : angle > 0 ? " der." : ""}</p>
+    <p className="mobile-angle">Giro · {Math.abs(angle).toLocaleString("es-AR", { maximumFractionDigits: 1 })}°{angle < 0 ? " izq." : angle > 0 ? " der." : ""}</p>
     <button ref={brake} className="mobile-brake" type="button" disabled={!enabled} aria-pressed={held === "brake"}
       onPointerDown={event => { if (capture(event, "brake")) service.setManualBrakeHeld(true); }}
       onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>Freno</button>
     <label className="mobile-speed">Velocidad máx. · {state.manualLinearSpeed.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m/s
       <input type="range" min={state.manualLinearMin} max={state.manualLinearMax} step={0.01} value={state.manualLinearSpeed}
         disabled={!enabled || held !== null} onChange={event => service.setManualLinearSpeed(Number(event.target.value))} />
+    </label>
+    <label className="mobile-speed">Giro máx. · {state.manualSteeringAngleDeg.toLocaleString("es-AR", { maximumFractionDigits: 1 })}°
+      <input type="range" min={state.manualSteeringAngleMinDeg} max={state.manualSteeringAngleMaxDeg}
+        step={0.1} value={state.manualSteeringAngleDeg} disabled={!enabled || held !== null}
+        onChange={event => service.setManualSteeringAngleDeg(Number(event.target.value))} />
     </label>
   </>;
 }

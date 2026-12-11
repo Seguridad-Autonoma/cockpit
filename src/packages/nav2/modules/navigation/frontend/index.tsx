@@ -887,7 +887,11 @@ function ConnectionStatusFooterItem({ runtime }: { runtime: ModuleContext }): JS
   );
 }
 
-export function ControlLockToolbar({ runtime, hideLock = false }: { runtime: ModuleContext; hideLock?: boolean }): JSX.Element {
+export function ControlLockToolbar({ runtime, hideLock = false, compact = false }: {
+  runtime: ModuleContext;
+  hideLock?: boolean;
+  compact?: boolean;
+}): JSX.Element {
   const navigation = runtime.getService<NavigationService>(NAVIGATION_SERVICE_ID);
   const connection = runtime.getService<ConnectionService>(CONNECTION_SERVICE_ID);
   const roverAccess = useRoverAccessContext();
@@ -934,6 +938,7 @@ export function ControlLockToolbar({ runtime, hideLock = false }: { runtime: Mod
         className={locked ? "nav-toolbar-unlock" : undefined}
         disabled={!connected || pending || (spectator && locked)}
         title={title}
+        aria-label={compact && !pending ? label : undefined}
         onClick={async () => {
           setPending(true);
           setFailed(false);
@@ -950,7 +955,8 @@ export function ControlLockToolbar({ runtime, hideLock = false }: { runtime: Mod
           }
         }}
       >
-        {pending ? "Actualizando controles…" : label}
+        {pending ? (compact ? "Actualizando…" : "Actualizando controles…")
+          : compact ? (locked ? "Desbloquear" : "Bloquear") : label}
       </button>
       {failed && <span role="status">Cambio sin confirmar</span>}
       </>}

@@ -157,8 +157,9 @@
     grid-template-columns: minmax(162px, 1.45fr) minmax(160px, 3fr) minmax(130px, 1fr);
   }
 
-  .mobile-cockpit-progressive .mobile-stick {
-    width: min(100%, 192px, 48dvh);
+  .mobile-cockpit-progressive .mobile-operation > .mobile-stick {
+    margin-block: auto;
+    width: min(100%, 204px, 52dvh);
   }
 
   .mobile-cockpit-progressive .mobile-stick i {

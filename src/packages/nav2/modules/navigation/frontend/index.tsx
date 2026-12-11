@@ -598,7 +598,7 @@ function NavSidebarSectionIcon({ title }: { title: string }): JSX.Element {
         </svg>
       );
     case "AUTOMATIC ROUTE":
-    case "RUTA AUTOMÁTICA":
+    case "MANEJO AUTOMÁTICO":
       return (
         <svg {...baseProps}>
           <path d="m4 11 16-7-7 16-2-7-7-2Z" />
@@ -983,7 +983,11 @@ export function ControlLockToolbar({ runtime, hideLock = false }: { runtime: Mod
   );
 }
 
-export function NavigationSidebarPanel({ runtime, mobileSection }: { runtime: ModuleContext; mobileSection?: "connection" | "mission" }): JSX.Element {
+export function NavigationSidebarPanel({ runtime, mobileSection, routeSelectionDisabled }: {
+  runtime: ModuleContext;
+  mobileSection?: "connection" | "mission";
+  routeSelectionDisabled?: boolean;
+}): JSX.Element {
   const operatorUser = runtime.env.operatorUser === true;
   const [editingConnection, setEditingConnection] = useState(false);
   const [savedRouteMessage, setSavedRouteMessage] = useState("");
@@ -1270,10 +1274,47 @@ export function NavigationSidebarPanel({ runtime, mobileSection }: { runtime: Mo
   );
   const missionSection = (
       <NavSidebarCollapsibleSection
-        title="RUTA AUTOMÁTICA"
+        title="MANEJO AUTOMÁTICO"
+        badge={<span className={joinClassNames("waypoint-badge", wps === 0 && "empty")}>{wps}</span>}
+        compactSummaryLabel={routeEmpty ? routeName : `${routeName}, ${wps} ${wps === 1 ? "punto" : "puntos"}, ${routeSaveStatus}`}
+        compactSummary={mobileSection ? undefined : (
+          <span className="nav-sidebar-compact-mission">
+            <span className="ps-title">MANEJO AUTOMÁTICO</span>
+            <span className="nav-sidebar-compact-route" title={routeName}>
+              <strong className="nav-sidebar-compact-route-name">{routeName}</strong>
+              {!routeEmpty && <span className={routeSaved ? "saved" : "pending"}>{routeSaved ? "Guardada" : "Sin guardar"}</span>}
+            </span>
+          </span>
+        )}
         className="nav-sidebar-automatic-section nav-sidebar-execution-section"
         defaultCollapsed={false}
       >
+        <div className="nav-sidebar-route-summary">
+          <strong>{routeName}</strong>
+          {!routeEmpty && <>
+            <span>{wps} {wps === 1 ? "punto" : "puntos"} · {homeWaypointCount} HOME</span>
+            <span className={routeDirty ? "pending" : "saved"}>{routeSaveStatus}</span>
+          </>}
+          {navState.controlLocked ? <p role="status">{lockReasonText}</p> : null}
+          <SavedRoutePicker state={navState} selectionDisabled={routeSelectionDisabled} onOpen={async (name) => {
+            setSavedRouteMessage("");
+            try {
+              const message = await openSavedRoute(runtime, navService, name);
+              if (message) setSavedRouteMessage(message);
+            } catch (error) {
+              setSavedRouteMessage(String(error));
+            }
+          }} />
+          {mobileSection && navState.routeLibrary.error && <p role="alert">{navState.routeLibrary.error}</p>}
+          {savedRouteMessage && <p role="status">{savedRouteMessage}</p>}
+          {!mobileSection && <button
+            type="button"
+            className="ncb-wide prim-btn nav-sidebar-open-route-editor"
+            onClick={() => runtime.commands.execute(ShellCommands.openWorkspace, "workspace.route-editor")}
+          >
+            <ButtonFace icon={<NavGlyph kind="route" />} label="EDITAR / AÑADIR PUNTOS" meta="Abrir editor y colocar puntos en el mapa" />
+          </button>}
+        </div>
         <div className="nav-sidebar-execution">
           {routeBlock ? (
             <div className={routeBlock.tone === "error" ? "ps-status-error nav-mission-block-alert" : "ps-status-note"}
@@ -1326,7 +1367,7 @@ export function NavigationSidebarPanel({ runtime, mobileSection }: { runtime: Mo
                   </p>
                 </div>
               ) : null}
-              {!routePaused && !preparingRoute ? (
+              {!operatorUser && !routePaused && !preparingRoute ? (
                 <div className="nav-sidebar-execution-option">
                   <button type="button" className="ncb-wide send-btn" disabled={patrolStartDisabled} onClick={() => void startMission("patrol")}>
                     <ButtonFace icon={<NavGlyph kind="route" />} label="INICIAR PATRULLA" meta="Usar HOME y tramos de patrulla" />
@@ -1386,48 +1427,7 @@ export function NavigationSidebarPanel({ runtime, mobileSection }: { runtime: Mo
 
       {connectionSection}
 
-      <fieldset className="nav-spectator-controls" disabled={spectator}>
-      <NavSidebarCollapsibleSection
-        title="RUTA ACTUAL"
-        badge={<span className={joinClassNames("waypoint-badge", wps === 0 && "empty")}>{wps}</span>}
-        compactSummaryLabel={routeEmpty ? routeName : `${routeName}, ${wps} ${wps === 1 ? "punto" : "puntos"}, ${routeSaveStatus}`}
-        compactSummary={
-          <span className="nav-sidebar-compact-route" title={routeEmpty ? routeName : `Ruta actual · ${routeName} · ${routeSaveStatus}`}>
-            <strong className="nav-sidebar-compact-route-name">{routeName}</strong>
-            {!routeEmpty && <span className={routeSaved ? "saved" : "pending"}>{routeSaved ? "Guardada" : "Sin guardar"}</span>}
-          </span>
-        }
-        className="nav-sidebar-route-summary-section"
-        defaultCollapsed={false}
-      >
-        <div className="nav-sidebar-route-summary">
-          <strong>{routeName}</strong>
-          {!routeEmpty && <>
-            <span>{wps} {wps === 1 ? "punto" : "puntos"} · {homeWaypointCount} HOME</span>
-            <span className={routeDirty ? "pending" : "saved"}>{routeSaveStatus}</span>
-          </>}
-          {navState.controlLocked ? <p role="status">{lockReasonText}</p> : null}
-          {operatorUser && <SavedRoutePicker state={navState} onOpen={async (name) => {
-            setSavedRouteMessage("");
-            try {
-              const message = await openSavedRoute(runtime, navService, name);
-              if (message) setSavedRouteMessage(message);
-            } catch (error) {
-              setSavedRouteMessage(String(error));
-            }
-          }} />}
-          {operatorUser && savedRouteMessage && <p role="status">{savedRouteMessage}</p>}
-          <button
-            type="button"
-            className="ncb-wide prim-btn nav-sidebar-open-route-editor"
-            onClick={() => runtime.commands.execute(ShellCommands.openWorkspace, "workspace.route-editor")}
-          >
-            <ButtonFace icon={<NavGlyph kind="route" />} label="EDITAR / AÑADIR PUNTOS" meta="Abrir editor y colocar puntos en el mapa" />
-          </button>
-        </div>
-      </NavSidebarCollapsibleSection>
-
-      </fieldset>
+      <fieldset className="nav-spectator-controls" disabled={spectator}>{missionSection}</fieldset>
 
       {/* ── CONTROL MANUAL ─────────────────────────────────────────── */}
       <NavSidebarCollapsibleSection title="CONTROL MANUAL" className="nav-sidebar-control-section nav-sidebar-manual-section">
@@ -1475,8 +1475,6 @@ export function NavigationSidebarPanel({ runtime, mobileSection }: { runtime: Mo
       </NavSidebarCollapsibleSection>
 
       <fieldset className="nav-spectator-controls" disabled={spectator}>
-      {missionSection}
-
       <NavSidebarCollapsibleSection
         title="PERFIL DE NAVEGACIÓN"
         className="nav-sidebar-profile-section nav-sidebar-route-section"

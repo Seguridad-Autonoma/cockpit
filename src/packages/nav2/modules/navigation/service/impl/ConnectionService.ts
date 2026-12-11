@@ -12,9 +12,14 @@ export interface ConnectionState {
   port: string;
   connecting: boolean;
   connected: boolean;
+  connectedPreset?: ConnectionPreset;
   lastError: string;
   txBytes: number;
   rxBytes: number;
+}
+
+export function isRealRobotConnected(state: ConnectionState | null): boolean {
+  return state?.preset === "real" && state.connectedPreset === "real" && state.connected && !state.connecting;
 }
 
 type ConnectionListener = (state: ConnectionState) => void;
@@ -191,9 +196,11 @@ export class ConnectionService {
   }
 
   async connect(instanceId?: string): Promise<void> {
+    const preset = this.state.preset;
     this.state = {
       ...this.state,
       connecting: true,
+      connectedPreset: undefined,
       lastError: ""
     };
     this.emit();
@@ -209,7 +216,7 @@ export class ConnectionService {
       }
 
       if (this.env.managed) {
-        const path = this.state.preset === "real" ? "/operation/navigation" : "/operation/simulation";
+        const path = preset === "real" ? "/operation/navigation" : "/operation/simulation";
         const url = new URL(path, this.env.wsUrl);
         if (this.env.roverControlCsrf && !instanceId) throw new Error("La pestaña debe solicitar acceso al Rover.");
         if (instanceId) url.searchParams.set("instance", instanceId);
@@ -224,6 +231,7 @@ export class ConnectionService {
         ...this.state,
         connecting: false,
         connected: true,
+        connectedPreset: preset,
         lastError: ""
       };
       this.eventBus.emit("console.event", {
@@ -237,6 +245,7 @@ export class ConnectionService {
         ...this.state,
         connecting: false,
         connected: false,
+        connectedPreset: undefined,
         lastError: String(error)
       };
       this.eventBus.emit("console.event", {
@@ -256,6 +265,7 @@ export class ConnectionService {
         ...this.state,
         connecting: false,
         connected: false,
+        connectedPreset: undefined,
         lastError: ""
       };
       this.eventBus.emit("console.event", {
@@ -269,6 +279,7 @@ export class ConnectionService {
         ...this.state,
         connecting: false,
         connected: false,
+        connectedPreset: undefined,
         lastError: String(error)
       };
       this.emit();
@@ -346,6 +357,7 @@ export class ConnectionService {
       ...this.state,
       connecting: false,
       connected: false,
+      connectedPreset: undefined,
       lastError: nextError
     };
     if (!status.intentional) {

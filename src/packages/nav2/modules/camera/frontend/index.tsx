@@ -15,7 +15,7 @@ import {
   type CameraVisionState,
   type Detection
 } from "../service/impl/CameraVisionService";
-import { ConnectionService, type ConnectionState } from "../../navigation/service/impl/ConnectionService";
+import { ConnectionService, isRealRobotConnected, type ConnectionState } from "../../navigation/service/impl/ConnectionService";
 import {
   NavigationService,
   type CameraPtzStateData,
@@ -566,11 +566,17 @@ function CameraVisionWorkspaceView({ runtime, sweepEvents }: { runtime: ModuleCo
 
   useEffect(() => service.subscribe((next) => setState(next)), [service]);
   useEffect(() => connectionService?.subscribe(setConnectionState), [connectionService]);
+  const robotConnected = isRealRobotConnected(connectionState);
   useEffect(() => {
+    if (!robotConnected) {
+      setVideoRequested(false);
+      setMobileStartRequest(0);
+      return;
+    }
     const start = () => setMobileStartRequest((value) => value + 1);
     sweepEvents.addEventListener("start", start);
     return () => sweepEvents.removeEventListener("start", start);
-  }, [sweepEvents]);
+  }, [robotConnected, sweepEvents]);
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -630,10 +636,10 @@ function CameraVisionWorkspaceView({ runtime, sweepEvents }: { runtime: ModuleCo
     : serviceAlertState;
   // Video transport and PTZ control are independent capabilities. Simulation
   // deliberately has no stream, but exposes the same PTZ contract as hardware.
-  const videoEnabled = connectionState?.preset !== "sim" && isCameraFeedConfigured(cameraConfig);
-  const feedOnline = state.connected || streamStatus.connected;
-  const fpsLabel = cameraFps > 0 ? `${cameraFps} FPS` : streamStatus.transport === "webrtc" ? "WEBRTC" : "LIVE";
+  const videoEnabled = robotConnected && isCameraFeedConfigured(cameraConfig);
   const showVideo = videoEnabled && videoRequested;
+  const feedOnline = showVideo && streamStatus.connected;
+  const fpsLabel = cameraFps > 0 ? `${cameraFps} FPS` : streamStatus.transport === "webrtc" ? "WEBRTC" : "LIVE";
 
   return (
     <div className="cv-root cv-html-root">
@@ -657,16 +663,16 @@ function CameraVisionWorkspaceView({ runtime, sweepEvents }: { runtime: ModuleCo
                     <div className="cv-no-signal-shell">
                       <div className="cv-no-signal-text">
                         {!videoEnabled
-                          ? "Camera unavailable"
+                          ? connectionState?.preset === "sim" || robotConnected
+                            ? "Camera unavailable"
+                            : "Conectá el robot para ver el video"
                           : !videoRequested
                             ? "Video pausado"
-                            : videoEnabled
-                          ? streamStatus.connecting
-                            ? "Connecting camera stream"
-                            : streamStatus.error
-                              ? `Camera ${streamStatus.error}`
-                              : "Awaiting camera stream"
-                          : "Camera unavailable"}
+                            : streamStatus.connecting
+                              ? "Connecting camera stream"
+                              : streamStatus.error
+                                ? `Camera ${streamStatus.error}`
+                                : "Awaiting camera stream"}
                       </div>
                       {videoEnabled ? (
                         <button
@@ -705,8 +711,8 @@ function CameraVisionWorkspaceView({ runtime, sweepEvents }: { runtime: ModuleCo
             </div>
           </div>
           <div className="cv-secondary-grid">
-            <SecondaryCameraTile startRequest={mobileStartRequest} title="Móvil" description="Secundaria · movimiento" config={cameraConfig} url={cameraConfig.mobileWebrtcUrl ?? ""} />
-            <SecondaryCameraTile title="Reversa" description="Secundaria · vista trasera" config={cameraConfig} url={cameraConfig.reverseWebrtcUrl ?? ""} />
+            <SecondaryCameraTile enabled={robotConnected} startRequest={mobileStartRequest} title="Móvil" description="Secundaria · movimiento" config={cameraConfig} url={cameraConfig.mobileWebrtcUrl ?? ""} />
+            <SecondaryCameraTile enabled={robotConnected} title="Reversa" description="Secundaria · vista trasera" config={cameraConfig} url={cameraConfig.reverseWebrtcUrl ?? ""} />
             <CameraRoverMap runtime={runtime} connected={connectionState?.connected === true} />
           </div>
         </section>

@@ -8317,7 +8317,21 @@ pre {
   font-size: 11px;
   line-height: 1.4;
 }
+.nav-sidebar-compact-mission {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.nav-sidebar-route-summary .route-editor-load-label select {
+  width: 100%;
+  max-width: none;
+}
 .nav-sidebar-open-route-editor { margin-top: 4px; }
+.nav-sidebar-route-summary + .nav-sidebar-execution {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #d9e4ed;
+}
 .nav-sidebar-execution { display: grid; gap: 8px; padding: 5px 2px 3px; }
 .nav-sidebar-execution-option { display: grid; gap: 4px; }
 .nav-sidebar-execution-option + .nav-sidebar-execution-option { padding-top: 9px; border-top: 1px solid #d9e4ed; }
@@ -8331,8 +8345,7 @@ pre {
 
 .nav-sidebar > .nav-sidebar-connection-section { order: 1; }
 .nav-sidebar > .nav-sidebar-manual-section { order: 3; }
-.nav-sidebar > .nav-spectator-controls > .nav-sidebar-route-summary-section { order: 2; }
-.nav-sidebar > .nav-spectator-controls > .nav-sidebar-automatic-section { order: 4; }
+.nav-sidebar > .nav-spectator-controls > .nav-sidebar-automatic-section { order: 2; }
 .nav-sidebar > .nav-spectator-controls > .nav-sidebar-profile-section { order: 5; }
 .nav-sidebar > .nav-spectator-controls > .nav-sidebar-datum-section { order: 6; }
 

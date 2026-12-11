@@ -11,7 +11,7 @@ import { CORE_EVENTS, NAV_EVENTS } from "../../../../../core/events/topics";
 import type { CockpitModule, ModuleContext } from "../../../../../core/types/module";
 import { ShellCommands } from "../../../../../app/shellCommands";
 import { MapDispatcher } from "../dispatcher/impl/MapDispatcher";
-import { ConnectionService, type ConnectionState } from "../../navigation/service/impl/ConnectionService";
+import { ConnectionService, isRealRobotConnected, type ConnectionState } from "../../navigation/service/impl/ConnectionService";
 import { MapService, type DatumProfilesState, type MapToolMode, type MapWorkspaceState } from "../service/impl/MapService";
 import {
   NavigationService,
@@ -2693,12 +2693,16 @@ function MapWorkspaceView({ runtime }: { runtime: ModuleContext }): JSX.Element 
   const mainIsMap = !cameraPaneAvailable || mainPane === "map";
   const showMiniCameraPane = mainIsMap;
   const { config: cameraConfig } = useCameraStreamConfig(runtime);
-  const cameraEnabled = connectionState?.preset !== "sim" && isCameraFeedConfigured(cameraConfig);
+  const robotConnected = isRealRobotConnected(connectionState);
+  const cameraEnabled = robotConnected && isCameraFeedConfigured(cameraConfig);
+  useEffect(() => {
+    if (!robotConnected) setVideoRequested(false);
+  }, [robotConnected]);
   const initialCenter = parseCenter(nav2Config);
   const initialCenterLat = initialCenter[0];
   const initialCenterLon = initialCenter[1];
   const initialZoom = parseZoom(nav2Config);
-  const cameraStreamConnected = navigationState?.cameraStreamConnected === true || cameraStreamStatus.connected;
+  const cameraStreamConnected = cameraEnabled && videoRequested && cameraStreamStatus.connected;
   const showVideo = cameraEnabled && videoRequested;
   const mapInteractive = mainIsMap;
   const mapToolsEnabled = mainIsMap;
@@ -2905,7 +2909,7 @@ function MapWorkspaceView({ runtime }: { runtime: ModuleContext }): JSX.Element 
   const cameraOverlayText = !cameraEnabled
     ? connectionState?.preset === "sim"
       ? "camera disabled in sim"
-      : "camera unavailable"
+      : robotConnected ? "camera unavailable" : "Conectá el robot para ver el video"
     : !videoRequested
       ? "video paused"
     : cameraStreamStatus.connecting
@@ -3181,7 +3185,7 @@ function MapWorkspaceView({ runtime }: { runtime: ModuleContext }): JSX.Element 
           <section className="stage-pane main map-camera-stage-pane map-camera-stage-pane-full">
             <div className="map-camera-full-card">
               <div className={`camera-frame-wrap map-camera-frame-wrap map-camera-alert-${cameraRisk}`}>
-                {cameraEnabled ? (
+                {showVideo ? (
                   <CameraStreamSurface
                     isActive={showVideo}
                     config={cameraConfig}
@@ -3294,7 +3298,7 @@ function MapWorkspaceView({ runtime }: { runtime: ModuleContext }): JSX.Element 
                     </div>
                   </div>
                   <div className={`camera-frame-wrap map-camera-frame-wrap map-camera-alert-${cameraRisk}`}>
-                    {cameraEnabled ? (
+                    {showVideo ? (
                       <CameraStreamSurface
                         isActive={showVideo}
                         config={cameraConfig}

@@ -9,7 +9,7 @@ function digitalAxis(value: number): number {
   return Math.abs(value) >= DIRECTION_THRESHOLD ? Math.sign(value) : 0;
 }
 
-export function MobileDrive({ service, state, enabled, blockReason, canEnable, onManual, releaseKey, progressiveSteering = false, brakeTarget }: {
+export function MobileDrive({ service, state, enabled, blockReason, canEnable, onManual, releaseKey, progressiveSteering = false, brakeTarget, showBrake = true }: {
   service: NavigationService;
   state: NavigationState;
   enabled: boolean;
@@ -19,6 +19,7 @@ export function MobileDrive({ service, state, enabled, blockReason, canEnable, o
   releaseKey: string;
   progressiveSteering?: boolean;
   brakeTarget?: HTMLElement | null;
+  showBrake?: boolean;
 }): JSX.Element {
   const stick = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLElement>(null);
@@ -98,8 +99,8 @@ export function MobileDrive({ service, state, enabled, blockReason, canEnable, o
       onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>Freno</button>
   );
   return <>
-    <h2>Manual</h2>
-    {!state.manualMode && <button type="button" disabled={!canEnable}
+    {!progressiveSteering && <h2>Manual</h2>}
+    {!progressiveSteering && !state.manualMode && <button type="button" disabled={!canEnable}
       aria-describedby={blockReason ? "mobile-drive-block" : undefined} onClick={onManual}>Activar mando manual</button>}
     {blockReason && <p id="mobile-drive-block" role="status">{blockReason}</p>}
     <div ref={stick} className="mobile-stick" role="group" aria-label="Joystick de conducción" aria-disabled={!enabled}
@@ -110,7 +111,7 @@ export function MobileDrive({ service, state, enabled, blockReason, canEnable, o
       <i ref={thumb} style={{ transform: `translate(calc(-50% + ${position.x}px), calc(-50% + ${position.y}px))` }} />
     </div>
     {!progressiveSteering && <p className="mobile-angle">Giro · {Math.abs(angle).toLocaleString("es-AR", { maximumFractionDigits: 1 })}°{angle < 0 ? " izq." : angle > 0 ? " der." : ""}</p>}
-    {brakeTarget ? createPortal(brakeButton, brakeTarget) : brakeButton}
+    {showBrake && (brakeTarget ? createPortal(brakeButton, brakeTarget) : !progressiveSteering && brakeButton)}
     <label className="mobile-speed">Velocidad máx. · {state.manualLinearSpeed.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m/s
       <input type="range" min={state.manualLinearMin} max={state.manualLinearMax} step={0.01} value={state.manualLinearSpeed}
         disabled={!enabled || held !== null} onChange={event => service.setManualLinearSpeed(Number(event.target.value))} />

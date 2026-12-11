@@ -78,7 +78,14 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
     : missionActive ? "Hay una misión activa, pausada o en preparación. Revisala desde Auto."
     : nav.manualDisablePending ? "Esperá a que se desactive el mando anterior."
     : "";
-  const canDrive = driveBlockReason === "";
+  const canDrive = driveBlockReason === "" && (!progressiveSteering || !showConnection);
+  const manualStatus = !link.connected || nav.controlLocked ? ""
+    : !canCommand ? "Mando no disponible"
+    : nav.remoteStopStatus !== "idle" ? "Parada remota activa"
+    : nav.remoteLinkStatus ? "Pausa por pérdida de enlace"
+    : missionActive ? "Misión en curso o en pausa"
+    : nav.manualDisablePending ? "Desactivando mando…"
+    : "";
   const pose = link.connected ? snapshot.robotPose : null;
   const battery = snapshot.robotStatus.batteryPct;
 
@@ -102,7 +109,8 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
       <strong>{progressiveSteering ? "Cockpit móvil 2" : "Cockpit móvil"}</strong>
       <span>{link.connected ? link.preset === "real" ? "Rover conectado" : "Simulación conectada" : "Sin enlace"}</span>
       {link.connected && battery !== null && <span>Batería {Math.round(battery)}%</span>}
-      <span>{access?.access?.mode === "spectator" ? "Espectador" : nav.controlLocked ? "Mandos bloqueados" : "Mandos habilitados"}</span>
+      {access?.access?.mode === "spectator" ? <span>Espectador</span>
+        : !progressiveSteering && <span>{nav.controlLocked ? "Mandos bloqueados" : "Mandos habilitados"}</span>}
       <div className="mobile-header-actions">
         <button type="button" onClick={() => void toggleFullscreen()}>
           {fullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
@@ -115,8 +123,9 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
     <div className="mobile-grid">
       <aside className="mobile-panel mobile-operation" aria-label="Operación">
         {manual ? (
-          <MobileDrive progressiveSteering={progressiveSteering} brakeTarget={brakeTarget} service={navigation} state={nav} enabled={canDrive && nav.manualMode}
-            blockReason={driveBlockReason} canEnable={canDrive && !busy} onManual={() => void run(() => navigation.setManualMode(true))}
+          <MobileDrive progressiveSteering={progressiveSteering} brakeTarget={brakeTarget}
+            showBrake={!progressiveSteering || !showConnection} service={navigation} state={nav} enabled={canDrive && nav.manualMode}
+            blockReason={progressiveSteering ? "" : driveBlockReason} canEnable={canDrive && !busy} onManual={() => void run(() => navigation.setManualMode(true))}
             releaseKey={`${cameraMain}:${showConnection}:${rearInset}:${fullscreen}`} />
         ) : (
           <>
@@ -126,7 +135,7 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
               routeSelectionDisabled={!canCommand || busy || missionActive} />
           </>
         )}
-        {error && <p role="alert">{error}</p>}
+        {!progressiveSteering && error && <p role="alert">{error}</p>}
       </aside>
       <section className="mobile-scene" aria-label="Cámara y mapa">
         <div className={cameraMain ? "mobile-layer" : "mobile-inset mobile-inset-left"}>
@@ -150,12 +159,22 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
         <div className="mobile-safety-content">
           {showConnection ? <NavigationSidebarPanel runtime={runtime} mobileSection="connection" /> : <>
             <h2>Seguridad</h2>
-            <p>{link.connected ? nav.controlLocked ? "Movimiento inhibido" : "Control habilitado" : "Sin enlace con el rover"}</p>
+            {progressiveSteering ? manual && manualStatus && <p role="status">{manualStatus}</p>
+              : <p>{link.connected ? nav.controlLocked ? "Movimiento inhibido" : "Control habilitado" : "Sin enlace con el rover"}</p>}
           </>}
+          {progressiveSteering && error && <p role="alert">{error}</p>}
         </div>
-        {progressiveSteering && manual && <div className="mobile-safety-brake" ref={setBrakeTarget} />}
-        <ControlLockToolbar runtime={runtime} hideLock={showConnection} />
-        {!nav.remoteStopEnabled && <p role="status">Parada remota {link.connected ? "no disponible" : "sin enlace"}</p>}
+        {(!progressiveSteering || !showConnection) && <>
+          <ControlLockToolbar runtime={runtime} hideLock={showConnection} compact={progressiveSteering} />
+          {progressiveSteering && manual && <>
+            {!nav.manualMode && <button type="button" disabled={!canDrive || busy} aria-label="Activar mando manual"
+              onClick={() => void run(() => navigation.setManualMode(true))}>Activar manual</button>}
+            <div className="mobile-safety-brake" ref={setBrakeTarget} />
+          </>}
+          {!nav.remoteStopEnabled && !progressiveSteering && (
+            <p role="status">Parada remota {link.connected ? "no disponible" : "sin enlace"}</p>
+          )}
+        </>}
       </aside>
     </div>
     <nav className="mobile-switches" aria-label="Paneles de operación">

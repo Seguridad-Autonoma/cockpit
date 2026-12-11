@@ -199,23 +199,6 @@
   -webkit-user-select: none;
 }
 
-.cv-camera-request-btn {
-  margin-top: 12px;
-  padding: 10px 16px;
-  border: 1px solid rgba(110, 164, 202, 0.34);
-  border-radius: 999px;
-  background: linear-gradient(180deg, rgba(22, 63, 92, 0.96), rgba(10, 34, 52, 0.98));
-  color: #e9f4fb;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-}
-
-.cv-camera-request-btn:hover {
-  background: linear-gradient(180deg, rgba(28, 79, 114, 0.98), rgba(12, 42, 63, 0.98));
-}
-
 .cv-overlay {
   position: absolute;
   inset: 14px;
@@ -9828,8 +9811,8 @@
 .cv-secondary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-height: 0; }
 .cv-secondary-tile { display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; border-radius: 12px; background: #152636; }
 .cv-secondary-tile header { border-radius: 0; padding: 6px 10px; }
-.cv-secondary-tile header div { display: grid; gap: 2px; }
-.cv-secondary-tile button { border: 1px solid #c5d5e4; border-radius: 7px; padding: 5px 9px; background: white; color: #20374a; cursor: pointer; }
+.cv-grid-heading > div, .cv-secondary-tile header div { display: grid; gap: 2px; }
+.cv-grid-heading button, .cv-secondary-tile button { border: 1px solid #c5d5e4; border-radius: 7px; padding: 5px 9px; background: white; color: #20374a; cursor: pointer; }
 .cv-secondary-video { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
 .cv-secondary-frame { width: 100%; height: 100%; object-fit: contain; position: absolute; }
 .cv-secondary-video p { position: relative; color: #d6e3ee; text-align: center; font-size: 12px; padding: 12px; }
@@ -9837,7 +9820,7 @@
   .cv-main.cv-html-main.cv-camera-grid { grid-template-rows: auto minmax(230px, 2fr) minmax(130px, 1fr) !important; }
   .cv-secondary-tile header span { display: none; }
 }
-.cv-secondary-tile header button {
+.cv-grid-heading button, .cv-secondary-tile header button {
   background: #f8fbff !important; color: #193a55 !important;
   border: 1px solid #a9bfd3 !important; box-shadow: none !important;
 }

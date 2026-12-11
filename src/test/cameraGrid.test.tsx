@@ -1,9 +1,21 @@
+import { useEffect } from "react";
 import { act, fireEvent, render, screen, cleanup, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bootstrapApp } from "../core/bootstrap/bootstrapApp";
 import type { ConnectionService } from "../packages/nav2/modules/navigation/service/impl/ConnectionService";
+import type { CameraStreamStatus } from "../packages/nav2/shared/CameraStreamSurface";
 import { SecondaryCameraTile } from "../packages/nav2/modules/camera/frontend/SecondaryCameraTile";
-vi.mock("../packages/nav2/shared/CameraStreamSurface", () => ({ CameraStreamSurface: ({ config }: { config: { webrtcUrl: string } }) => <div data-testid="feed">{config.webrtcUrl}</div> }));
+vi.mock("../packages/nav2/shared/CameraStreamSurface", () => ({
+  CameraStreamSurface: ({ config, onStatusChange }: {
+    config: { webrtcUrl: string };
+    onStatusChange?: (status: CameraStreamStatus) => void;
+  }) => {
+    useEffect(() => {
+      onStatusChange?.({ connected: true, connecting: false, error: "", lastFrameMs: Date.now(), transport: "webrtc" });
+    }, [onStatusChange]);
+    return <div data-testid="feed">{config.webrtcUrl}</div>;
+  }
+}));
 afterEach(cleanup);
 const config = { transport: "webrtc" as const, mjpegUrl: "", webrtcUrl: "primary", ptzRotationDeg: 0 as const, probeTimeoutMs: 3000, loadTimeoutMs: 7000 };
 describe("secondary camera feeds", () => {
@@ -77,6 +89,14 @@ describe("live video requires a robot connection", () => {
     playButtons.forEach((button) => fireEvent.click(button));
     fireEvent.click(mapPanel.getByRole("button", { name: "Start video" }));
     expect(screen.getAllByTestId("feed")).toHaveLength(4);
+
+    const primary = within(cameraPanel.getByText("Panorámica").closest(".cv-camera-primary") as HTMLElement);
+    expect(primary.getByText(/WEBRTC/)).toBeInTheDocument();
+    fireEvent.click(primary.getByRole("button", { name: "Detener" }));
+    expect(primary.queryByTestId("feed")).toBeNull();
+    expect(screen.getAllByTestId("feed")).toHaveLength(3);
+    fireEvent.click(primary.getByRole("button", { name: "Ver video" }));
+    expect(primary.getByTestId("feed")).toBeInTheDocument();
 
     await act(async () => { await connection.disconnect(); });
     expect(screen.queryByTestId("feed")).toBeNull();

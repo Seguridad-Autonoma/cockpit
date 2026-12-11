@@ -19,12 +19,13 @@ export async function openSavedRoute(runtime: ModuleContext, navigation: Navigat
   return `Ruta «${name}» abierta (${count} puntos).`;
 }
 
-export function SavedRoutePicker({ state, importing = false, onOpen }: {
+export function SavedRoutePicker({ state, importing = false, selectionDisabled = false, onOpen }: {
   state: NavigationState;
   importing?: boolean;
+  selectionDisabled?: boolean;
   onOpen: (name: string) => Promise<void>;
 }): JSX.Element {
-  const disabled = !state.routeLibrary.connected || state.routeLibrary.busy || importing ||
+  const disabled = selectionDisabled || !state.routeLibrary.connected || state.routeLibrary.busy || importing ||
     state.routeMission.active || state.routeMission.paused || state.patrolMission.active;
   return <label className="route-editor-load-label">
     <select disabled={disabled} aria-label="Abrir ruta guardada" value="" onChange={(event) => void onOpen(event.target.value)}>

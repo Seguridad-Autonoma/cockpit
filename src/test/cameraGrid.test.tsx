@@ -1,5 +1,7 @@
-import { fireEvent, render, screen, cleanup } from "@testing-library/react";
+import { act, fireEvent, render, screen, cleanup, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bootstrapApp } from "../core/bootstrap/bootstrapApp";
+import type { ConnectionService } from "../packages/nav2/modules/navigation/service/impl/ConnectionService";
 import { SecondaryCameraTile } from "../packages/nav2/modules/camera/frontend/SecondaryCameraTile";
 vi.mock("../packages/nav2/shared/CameraStreamSurface", () => ({ CameraStreamSurface: ({ config }: { config: { webrtcUrl: string } }) => <div data-testid="feed">{config.webrtcUrl}</div> }));
 afterEach(cleanup);
@@ -36,4 +38,51 @@ describe("secondary camera feeds", () => {
     expect(screen.getByTestId("feed").textContent).toBe("mobile-saving");
   });
 
+});
+
+describe("live video requires a robot connection", () => {
+  it.each([false, true])("gates the Cameras and Map feeds with operatorUser=%s", async (operatorUser) => {
+    const runtime = await bootstrapApp({ operatorUser });
+    const connection = runtime.getService<ConnectionService>("service.connection");
+    connection.setPreset("real");
+    const openTransport = vi.spyOn(runtime.transportManager, "connectTransport").mockResolvedValue(undefined);
+    const closeTransport = vi.spyOn(runtime.transportManager, "disconnectTransport").mockResolvedValue(undefined);
+    const cameras = runtime.contributions.get("nav2.workspace.camera");
+    const map = runtime.contributions.get("nav2.workspace.map");
+    if (cameras?.slot !== "workspace" || map?.slot !== "workspace") throw new Error("Missing camera or map workspace");
+    render(<><div data-testid="cameras">{cameras.render()}</div><div data-testid="map">{map.render()}</div></>);
+    const cameraPanel = within(screen.getByTestId("cameras"));
+    const mapPanel = within(screen.getByTestId("map"));
+    expect(cameraPanel.queryByRole("button", { name: "Ver video" })).toBeNull();
+    expect(mapPanel.queryByRole("button", { name: "Start video" })).toBeNull();
+    expect(screen.queryByTestId("feed")).toBeNull();
+
+    openTransport.mockRejectedValueOnce(new Error("Conexión fallida"));
+    await act(async () => { await expect(connection.connect()).rejects.toThrow("Conexión fallida"); });
+    expect(cameraPanel.queryByRole("button", { name: "Ver video" })).toBeNull();
+    expect(mapPanel.queryByRole("button", { name: "Start video" })).toBeNull();
+
+    if (!operatorUser) {
+      act(() => connection.setPreset("sim"));
+      await act(async () => { await connection.connect(); });
+      act(() => connection.setPreset("real"));
+      expect(cameraPanel.queryByRole("button", { name: "Ver video" })).toBeNull();
+      expect(mapPanel.queryByRole("button", { name: "Start video" })).toBeNull();
+      await act(async () => { await connection.disconnect(); });
+    }
+
+    await act(async () => { await connection.connect(); });
+    const playButtons = cameraPanel.getAllByRole("button", { name: "Ver video" });
+    expect(playButtons).toHaveLength(3);
+    playButtons.forEach((button) => fireEvent.click(button));
+    fireEvent.click(mapPanel.getByRole("button", { name: "Start video" }));
+    expect(screen.getAllByTestId("feed")).toHaveLength(4);
+
+    await act(async () => { await connection.disconnect(); });
+    expect(screen.queryByTestId("feed")).toBeNull();
+    expect(cameraPanel.queryByRole("button", { name: "Ver video" })).toBeNull();
+    expect(mapPanel.queryByRole("button", { name: "Start video" })).toBeNull();
+    openTransport.mockRestore();
+    closeTransport.mockRestore();
+  });
 });

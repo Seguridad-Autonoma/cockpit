@@ -8436,7 +8436,7 @@ button:disabled,
   }
 }
 
-.nav-sidebar-route-summary-section .nav-sidebar-section-title-row {
+.nav-sidebar-automatic-section .nav-sidebar-section-title-row {
   min-width: 0;
 }
 
@@ -8469,7 +8469,7 @@ button:disabled,
   white-space: nowrap;
 }
 
-#root .nav-sidebar .nav-sidebar-route-summary-section .nav-sidebar-section-title-row:has(.nav-sidebar-compact-route) {
+#root .nav-sidebar .nav-sidebar-automatic-section .nav-sidebar-section-title-row:has(.nav-sidebar-compact-route) {
   gap: 5px !important;
 }
 

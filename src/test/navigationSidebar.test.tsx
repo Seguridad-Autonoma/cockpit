@@ -36,8 +36,7 @@ describe("navigation sidebar and route editor", () => {
 
     expect(screen.getByText("CONTROL MANUAL")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "PERFIL DE NAVEGACIÓN" })).toBeInTheDocument();
-    expect(screen.getByText("RUTA ACTUAL")).toBeInTheDocument();
-    const automaticRoute = screen.getByRole("button", { name: "RUTA AUTOMÁTICA" });
+    const automaticRoute = screen.getByRole("button", { name: /^MANEJO AUTOMÁTICO/ });
     expect(automaticRoute).toHaveAttribute("aria-expanded", "true");
     expect(fireEvent.wheel(automaticRoute, { deltaY: 120 })).toBe(true);
     expect(automaticRoute).toHaveAttribute("aria-expanded", "true");
@@ -68,16 +67,21 @@ describe("navigation sidebar and route editor", () => {
     expect(navigationService.getState().manualSteeringAngleDeg).toBe(24);
   });
 
-  it("keeps one current-route panel and saved-route access for signed-in users", async () => {
-    const runtime = await bootstrapApp({ operatorUser: true });
+  it.each([false, true])("keeps one current-route panel and saved-route access with operatorUser=%s", async (operatorUser) => {
+    const runtime = await bootstrapApp({ operatorUser });
     const sidebar = runtime.contributions.get("nav2.sidebar.navigation");
     if (!sidebar || sidebar.slot !== "sidebar") throw new Error("Navigation sidebar contribution not registered");
     render(<>{sidebar.render()}</>);
 
-    expect(screen.getAllByText("RUTA ACTUAL")).toHaveLength(1);
+    const automatic = screen.getByRole("button", { name: /^MANEJO AUTOMÁTICO/ }).closest("section");
+    expect(automatic).toContainElement(screen.getByRole("combobox", { name: "Abrir ruta guardada" }));
+    expect(automatic).toContainElement(screen.getByText("INICIAR RUTA"));
+    const startPatrol = screen.queryByRole("button", { name: /INICIAR PATRULLA/ });
+    if (operatorUser) expect(startPatrol).not.toBeInTheDocument();
+    else expect(automatic).toContainElement(startPatrol);
     expect(screen.getAllByText("EDITAR / AÑADIR PUNTOS")).toHaveLength(1);
     expect(screen.getByRole("combobox", { name: "Abrir ruta guardada" })).toBeDisabled();
-    expect(screen.getByText("RUTA AUTOMÁTICA")).toBeInTheDocument();
+    expect(screen.getByText("MANEJO AUTOMÁTICO")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /bloquear controles/i })).not.toBeInTheDocument();
   });
 

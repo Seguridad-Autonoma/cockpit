@@ -6,7 +6,7 @@ import { CameraStreamSurface, type CameraStreamStatus } from "../../../../shared
 import { isCameraFeedConfigured, type CameraStreamRuntimeConfig } from "../../../../shared/cameraStreamConfig";
 import { useCameraStreamConfig } from "../../../../shared/cameraStreamQuality";
 import { getRouteMissionActivityState } from "../../routeMissionActivity";
-import type { ConnectionService } from "../../service/impl/ConnectionService";
+import { isRealRobotConnected, type ConnectionService } from "../../service/impl/ConnectionService";
 import type { NavigationService } from "../../service/impl/NavigationService";
 import { ControlLockToolbar, NavigationSidebarPanel } from "../index";
 import { useRoverAccessContext } from "../RoverAccessDialog";
@@ -38,6 +38,7 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
     Number(settings.map_default_center_lat ?? -31.4201), Number(settings.map_default_center_lon ?? -64.1888)
   ], [settings.map_default_center_lat, settings.map_default_center_lon]);
   const zoom = Number(settings.map_default_zoom ?? 16);
+  const robotConnected = isRealRobotConnected(link);
   const rearConfig: CameraStreamRuntimeConfig = {
     ...config, transport: "webrtc", webrtcUrl: config.reverseWebrtcUrl ?? "", webrtcReceiveAudio: false
   };
@@ -77,7 +78,6 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
     : nav.manualDisablePending ? "Esperá a que se desactive el mando anterior."
     : "";
   const canDrive = driveBlockReason === "";
-  const canSelectRoute = canCommand && !busy && !missionActive && !nav.routeLibrary.busy;
   const pose = link.connected ? snapshot.robotPose : null;
   const battery = snapshot.robotStatus.batteryPct;
 
@@ -118,39 +118,28 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
             releaseKey={`${cameraMain}:${showConnection}:${rearInset}:${fullscreen}`} />
         ) : (
           <>
-            <h2>Automático</h2>
             {nav.manualMode && <button type="button" disabled={!canCommand || busy}
               onClick={() => void run(() => navigation.setManualMode(false))}>Desactivar mando manual</button>}
-            <label>Ruta guardada
-              <select value={nav.routeEditor.activeRouteName ?? ""} disabled={!canSelectRoute}
-                onChange={event => {
-                  const name = event.target.value;
-                  if (name) void run(() => navigation.loadNamedRoute(name));
-                }}>
-                <option value="" disabled>Elegir ruta</option>
-                {nav.savedRouteNames.map(name => <option key={name}>{name}</option>)}
-              </select>
-            </label>
-            {nav.routeLibrary.error && <p role="alert">{nav.routeLibrary.error}</p>}
-            <NavigationSidebarPanel runtime={runtime} mobileSection="mission" />
+            <NavigationSidebarPanel runtime={runtime} mobileSection="mission"
+              routeSelectionDisabled={!canCommand || busy || missionActive} />
           </>
         )}
         {error && <p role="alert">{error}</p>}
       </aside>
       <section className="mobile-scene" aria-label="Cámara y mapa">
         <div className={cameraMain ? "mobile-layer" : "mobile-inset mobile-inset-left"}>
-          {link.connected && isCameraFeedConfigured(config) && <CameraStreamSurface isActive config={config}
+          {robotConnected && isCameraFeedConfigured(config) && <CameraStreamSurface isActive config={config}
             className="mobile-feed" alt="Cámara frontal" onStatusChange={setFrontStatus} />}
-          <span className="mobile-overlay-label">Frontal{!link.connected || !frontStatus?.connected ? " · Sin señal" : ""}</span>
+          <span className="mobile-overlay-label">Frontal{!robotConnected || !frontStatus?.connected ? " · Sin señal" : ""}</span>
         </div>
         {(!cameraMain || !rearInset) && <div className={cameraMain ? "mobile-inset mobile-inset-right" : "mobile-layer"}>
           <MobileMap center={center} zoom={zoom} pose={pose} compact={cameraMain} route={cameraMain ? undefined : nav} />
           {!pose && <span className="mobile-overlay-label">Sin posición</span>}
         </div>}
         {cameraMain && rearInset && <div className="mobile-inset mobile-inset-right">
-          {link.connected && rearConfig.webrtcUrl && <CameraStreamSurface isActive config={rearConfig}
+          {robotConnected && rearConfig.webrtcUrl && <CameraStreamSurface isActive config={rearConfig}
             className="mobile-feed mobile-feed-rear" alt="Cámara trasera" onStatusChange={setRearStatus} />}
-          <span className="mobile-overlay-label">Trasera{!link.connected || !rearStatus?.connected ? " · Sin señal" : ""}</span>
+          <span className="mobile-overlay-label">Trasera{!robotConnected || !rearStatus?.connected ? " · Sin señal" : ""}</span>
         </div>}
         {cameraMain && <button type="button" className="mobile-inset-switch"
           onClick={() => { setRearInset(value => !value); setRearStatus(undefined); }}>{rearInset ? "Ver minimapa" : "Ver trasera"}</button>}

@@ -13,7 +13,7 @@ import { useRoverAccessContext } from "../RoverAccessDialog";
 import { MobileDrive } from "./MobileDrive";
 import "./mobile.css";
 
-export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Element {
+export function MobileCockpit({ runtime, progressiveSteering = false }: { runtime: ModuleContext; progressiveSteering?: boolean }): JSX.Element {
   const navigation = runtime.getService<NavigationService>("service.navigation");
   const connection = runtime.getService<ConnectionService>("service.connection");
   const telemetry = runtime.getService<TelemetryService>("service.telemetry");
@@ -21,6 +21,7 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
   const [link, setLink] = useState(() => connection.getState());
   const [snapshot, setSnapshot] = useState(() => telemetry.getSnapshot());
   const [manual, setManual] = useState(true);
+  const [brakeTarget, setBrakeTarget] = useState<HTMLDivElement | null>(null);
   const [cameraMain, setCameraMain] = useState(true);
   const [rearInset, setRearInset] = useState(true);
   const [showConnection, setShowConnection] = useState(false);
@@ -96,9 +97,9 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
     }
   };
 
-  return <main className="mobile-cockpit">
+  return <main className={progressiveSteering ? "mobile-cockpit mobile-cockpit-progressive" : "mobile-cockpit"}>
     <header className="mobile-status">
-      <strong>Cockpit móvil</strong>
+      <strong>{progressiveSteering ? "Cockpit móvil 2" : "Cockpit móvil"}</strong>
       <span>{link.connected ? link.preset === "real" ? "Rover conectado" : "Simulación conectada" : "Sin enlace"}</span>
       {link.connected && battery !== null && <span>Batería {Math.round(battery)}%</span>}
       <span>{access?.access?.mode === "spectator" ? "Espectador" : nav.controlLocked ? "Mandos bloqueados" : "Mandos habilitados"}</span>
@@ -106,6 +107,7 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
         <button type="button" onClick={() => void toggleFullscreen()}>
           {fullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
         </button>
+        {progressiveSteering && <a href="/movil">Móvil original</a>}
         <a href="/">Vista completa</a>
       </div>
       {fullscreenError && <p className="mobile-fullscreen-error" role="status">{fullscreenError}</p>}
@@ -113,7 +115,7 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
     <div className="mobile-grid">
       <aside className="mobile-panel mobile-operation" aria-label="Operación">
         {manual ? (
-          <MobileDrive service={navigation} state={nav} enabled={canDrive && nav.manualMode}
+          <MobileDrive progressiveSteering={progressiveSteering} brakeTarget={brakeTarget} service={navigation} state={nav} enabled={canDrive && nav.manualMode}
             blockReason={driveBlockReason} canEnable={canDrive && !busy} onManual={() => void run(() => navigation.setManualMode(true))}
             releaseKey={`${cameraMain}:${showConnection}:${rearInset}:${fullscreen}`} />
         ) : (
@@ -151,6 +153,7 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
             <p>{link.connected ? nav.controlLocked ? "Movimiento inhibido" : "Control habilitado" : "Sin enlace con el rover"}</p>
           </>}
         </div>
+        {progressiveSteering && manual && <div className="mobile-safety-brake" ref={setBrakeTarget} />}
         <ControlLockToolbar runtime={runtime} hideLock={showConnection} />
         {!nav.remoteStopEnabled && <p role="status">Parada remota {link.connected ? "no disponible" : "sin enlace"}</p>}
       </aside>

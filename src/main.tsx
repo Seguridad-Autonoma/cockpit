@@ -24,7 +24,8 @@ declare global {
 async function start(): Promise<void> {
   const root = ReactDOM.createRoot(document.getElementById("root")!);
   const managed = import.meta.env.VITE_COCKPIT_AUTH === "required";
-  const isMobile = !isHostBridgeAvailable() && /^\/movil\/?$/.test(window.location.pathname);
+  const mobile2 = /^\/movil-2\/?$/.test(window.location.pathname);
+  const isMobile = !isHostBridgeAvailable() && (mobile2 || /^\/movil\/?$/.test(window.location.pathname));
   const intro = document.getElementById("cockpit-intro");
   if (managed || isMobile) intro?.remove();
   else if (intro) {
@@ -55,7 +56,7 @@ async function start(): Promise<void> {
   const useVscodeFullLayout = slot === "full" && isHostBridgeAvailable();
   const content = isMobile ? (
         <>
-          <MobileCockpit runtime={runtime} />
+          <MobileCockpit runtime={runtime} progressiveSteering={mobile2} />
           <OperatorAlerts runtime={runtime} />
         </>
       ) : isNavLiveWindow ? (

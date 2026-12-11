@@ -646,7 +646,14 @@ function CameraVisionWorkspaceView({ runtime, sweepEvents }: { runtime: ModuleCo
       <div className="cv-body cv-html-body">
         <section className="cv-main cv-html-main cv-camera-grid">
           <div className="cv-camera-primary">
-            <header className="cv-grid-heading"><strong>Panorámica</strong><span>Principal · fija</span></header>
+            <header className="cv-grid-heading">
+              <div><strong>Panorámica</strong><span>Principal · fija</span></div>
+              {videoEnabled && (
+                <button type="button" onClick={() => setVideoRequested((current) => !current)}>
+                  {videoRequested ? "Detener" : "Ver video"}
+                </button>
+              )}
+            </header>
             <div className="cv-viewport-shell cv-html-stage">
               <div className={`cv-viewport cv-html-viewport cv-alert-${alertState.risk}${!feedOnline ? " cv-viewport--no-signal" : ""}`}>
                 {showVideo ? (
@@ -674,15 +681,6 @@ function CameraVisionWorkspaceView({ runtime, sweepEvents }: { runtime: ModuleCo
                                 ? `Camera ${streamStatus.error}`
                                 : "Awaiting camera stream"}
                       </div>
-                      {videoEnabled ? (
-                        <button
-                          type="button"
-                          className="cv-camera-request-btn"
-                          onClick={() => setVideoRequested((current) => !current)}
-                        >
-                          {videoRequested ? "Detener" : "Ver video"}
-                        </button>
-                      ) : null}
                     </div>
                   </div>
                 ) : null}

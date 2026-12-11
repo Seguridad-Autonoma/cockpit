@@ -137,3 +137,33 @@
   }
   .mobile-scene { grid-column: 1 / -1; grid-row: 1; }
 }
+
+.mobile-safety-brake .mobile-brake {
+  width: 100%;
+  min-height: 48px;
+  border-color: #d59aa2;
+  background: #fcebee;
+  color: #84263a;
+}
+
+.mobile-safety-brake .mobile-brake[aria-pressed="true"] {
+  border-color: #841e33;
+  background: #a32339;
+  color: #fff;
+}
+
+@media (orientation: landscape) {
+  .mobile-cockpit-progressive .mobile-grid {
+    grid-template-columns: minmax(162px, 1.45fr) minmax(160px, 3fr) minmax(130px, 1fr);
+  }
+
+  .mobile-cockpit-progressive .mobile-stick {
+    width: min(100%, 192px, 48dvh);
+  }
+
+  .mobile-cockpit-progressive .mobile-stick i {
+    box-sizing: border-box;
+    width: 40px;
+    height: 40px;
+  }
+}

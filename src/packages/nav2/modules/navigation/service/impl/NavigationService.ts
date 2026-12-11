@@ -1,3 +1,4 @@
+import { adjustLegacyManualUart } from "../legacyManualUart";
 import { accountStorage } from "../../../../../../core/config/accountStorage";
 import type { RobotDispatcher } from "../../dispatcher/impl/RobotDispatcher";
 import type { Nav2IncomingMessage } from "../../../../protocol/messages";
@@ -1182,7 +1183,7 @@ export class NavigationService {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatCount = 0;
   private missionRefreshPending = false;
-  private manualJoystick: { throttle: number; steering: number } | null = null;
+  private manualJoystick: { throttle: number; steering: number; uartProfile?: "legacy-uart" } | null = null;
   private manualLoopTimer: ReturnType<typeof setInterval> | null = null;
   private manualLoopIntervalMs: number;
   private manualLinearMin = DEFAULT_MANUAL_LINEAR_MIN;
@@ -3479,12 +3480,13 @@ export class NavigationService {
     this.emit();
   }
 
-  setManualJoystick(throttle: number, steering: number): void {
+  setManualJoystick(throttle: number, steering: number, uartProfile?: "legacy-uart"): void {
     if (this.state.controlLocked || !this.state.manualMode || this.state.manualDisablePending) return;
     if (!Number.isFinite(throttle) || !Number.isFinite(steering)) return;
     this.manualJoystick = {
       throttle: Math.max(-1, Math.min(1, throttle)),
-      steering: Math.max(-1, Math.min(1, steering))
+      steering: Math.max(-1, Math.min(1, steering)),
+      uartProfile
     };
     // The existing manual loop samples the latest position at its normal rate.
   }
@@ -3864,6 +3866,14 @@ export class NavigationService {
       linear = (this.manualJoystick?.throttle ?? (forward - reverse)) * this.state.manualLinearSpeed;
       const steeringAngleDeg = (this.manualJoystick?.steering ?? (left - right)) * this.state.manualSteeringAngleDeg;
       angular = ackermannYawRateFromSteering(linear, steeringAngleDeg);
+      if (this.manualJoystick?.uartProfile === "legacy-uart") {
+        // The real controller uses a 0.75 m/s steering reference inside its deadband.
+        const reference = Math.abs(linear) <= 0.1 ? 0.75 : linear;
+        const effectiveSteerDeg = Math.atan(MANUAL_ACKERMANN_WHEELBASE_M * angular / reference) * 180 / Math.PI;
+        const command = adjustLegacyManualUart(linear, effectiveSteerDeg);
+        linear = command.linear;
+        angular = ackermannYawRateFromSteering(command.steeringReferenceMps, command.steeringAngleDeg);
+      }
     }
 
     if (Math.abs(linear) < 1e-3) linear = 0;

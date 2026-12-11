@@ -1,3 +1,4 @@
+import { isHostBridgeAvailable } from "../../../../../platform/host/bridge";
 import { MissionAlertSound } from "./MissionAlertSound";
 import { useRoverAccessContext } from "./RoverAccessDialog";
 import { RoverDestinationFields } from "./RoverDestinationFields";
@@ -2936,6 +2937,17 @@ export function createNavigationModule(): CockpitModule {
         label: "Bloqueo de controles",
         renderCenter: () => <ControlLockToolbar runtime={ctx} />
       });
+      if (!isHostBridgeAvailable()) {
+        ctx.commands.register({ id: "openMobile2", title: "Móvil 2" }, () => {
+          window.open("/movil-2", "_blank", "noopener,noreferrer");
+        });
+        ctx.contributions.register({
+          id: "toolbar.mobile2",
+          slot: "toolbar",
+          label: "Móvil 2",
+          commandId: "openMobile2"
+        });
+      }
       registerSidebarPanels(ctx);
       registerModals(ctx);
 

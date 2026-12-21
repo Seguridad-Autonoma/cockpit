@@ -68,3 +68,23 @@ Se repitió la prueba integrada anterior con una sesión, sin navegador ni hardw
 Con 5 Hz también ocurrió espontáneamente la secuencia acuse positivo, telemetría inactiva, telemetría activa y estado confirmado. La activación tardó 261 ms. En las doce corridas, el puente y la consulta ROS directa confirmaron manual inactivo al bloquear. Las consignas quedaron en cero, sin órdenes nuevas en el segundo posterior ni en los 500 ms tras volver a desbloquear. Son tiempos locales con el perfil aislado anterior. No estiman la latencia en campo.
 
 Compilación web correcta y suite predeterminada de 59 archivos con 324 pruebas aprobadas y una omitida. Se mantienen pendientes la revisión y la validación de interfaz con dos navegadores y ROS.
+
+## Dos navegadores y traspaso · 21/12/2026
+
+Cockpit `05a9073`, dos procesos de Chrome 159 sin interfaz gráfica, perfiles separados y dos administradores temporales. Se usó la compilación web autenticada con control de operador, el servidor y proxy de Cockpit y una conexión compartida al puente de `salus_robot@b487d63`. El contenedor aislado ejecutó web_bridge, nav_command_server a 5 Hz, route_executor y patrol_mission_coordinator. Se registraron tramas de cada navegador, GetNavState y los tópicos de teleoperación y salida final. Sin hardware, Gazebo ni ruta autónoma en ejecución.
+
+A desbloqueó, activó manual, giró en reversa (−1,2 m/s, −0,415 rad/s), avanzó (+1,2 m/s), soltó las teclas y bloqueó sin pulsar Manual. Ambos navegadores recibieron bloqueo activo y manual inactivo. B como espectador no emitió órdenes durante esa maniobra.
+
+| Traspaso mediante Tomar control y frenar | Observación |
+| --- | --- |
+| A → B con controles bloqueados | Sin consignas ni activación manual. |
+| B → A manteniendo avance | Una consigna de avance y luego 20 de freno. |
+| A → B desbloqueado, sin manual | 20 consignas de freno a velocidad cero. |
+| B → A desbloqueado, sin manual, tras reconectar al espectador | 21 consignas de freno a velocidad cero. Se midió manual activo durante el frenado. |
+| A → B manteniendo reversa | Una consigna de reversa y luego 20 de freno. Tras desbloquear B, A mantuvo la tecla 2,1 s sin nuevas consignas. |
+
+En los cinco casos el nuevo controlador recibió el rover bloqueado, con manual inactivo y consignas lineal y angular en cero. No hubo reactivación posterior ni al desbloquear. También se desconectó y reconectó B como controlador con manual activo. Hubo 20 consignas de freno y volvió bloqueado sin mando manual. Las ventanas de captura con teclas mantenidas incluyen el instante previo al clic y no permiten medir latencia física.
+
+Cuando los controles están desbloqueados y manual apagado, el servidor activa manual temporalmente para aplicar freno durante un segundo. Se registró velocidad y giro cero y freno al 100 %. En el traspaso muestreado cada 125 ms, ROS indicó manual inactivo antes de que el navegador recibiera el rol de controlador.
+
+**Pendiente de interfaz.** Con B al mando y desbloqueado, una pulsación nueva de W en A como espectador emitió una solicitud de activación pese al botón deshabilitado. El proxy la descartó sin acuse. Se vio «Activando mando…» en A, sin cambio en ROS ni consignas. Esta validación no modificó la lógica de control.

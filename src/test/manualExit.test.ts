@@ -21,13 +21,23 @@ function session() {
     op: "ack", request: "set_manual_mode", client_req_id: id, ok: true, enabled_after: modes().at(-1)?.enabled
   });
   const state = (manual_enabled: boolean) => receive({ op: "state", manual_enabled, drive_enabled: false, source: "NONE" });
-  return { service, modes, wire, ack, state, receive };
+  const confirmActivation = async (active = true) => {
+    await vi.advanceTimersByTimeAsync(0);
+    receive({ op: "nav_telemetry", manual_enabled: true });
+    await vi.advanceTimersByTimeAsync(0);
+    const query = wire.at(-1)!;
+    expect(query.op).toBe("get_state");
+    receive({ op: "state", ok: true, client_req_id: query.client_req_id, control_locked: false,
+      manual_enabled: active, nav: { available: true, ok: true, manual_enabled: active } });
+  };
+  return { service, modes, wire, ack, state, receive, confirmActivation };
 }
 
 it("stops immediately, requires matching ack and subsequent ROS confirmation", async () => {
   const a = session();
   const start = a.service.setManualMode(true);
   a.ack();
+  await a.confirmActivation();
   await start;
   a.state(true);
   a.service.setManualKeyState("w", true);
@@ -57,6 +67,7 @@ it("does not acquire another session's manual loop or replay on reconnect", asyn
   const a = session(), b = session();
   const start = a.service.setManualMode(true);
   a.ack();
+  await a.confirmActivation();
   await start;
   a.state(true);
   b.receive({ op: "nav_telemetry", manual_control: { enabled: true }, manual_enabled: true });
@@ -107,6 +118,7 @@ it("disconnect overrides unlock grace and clears held commands before reconnect"
   a.receive({ op: "ack", request: "set_control_lock", ok: true, control_locked: false });
   const start = a.service.setManualMode(true);
   a.ack();
+  await a.confirmActivation();
   await start;
   a.service.setManualKeyState("w", true);
   a.service.setManualJoystick(1, 1);
@@ -120,6 +132,7 @@ it("disconnect overrides unlock grace and clears held commands before reconnect"
   a.state(false);
   const fresh = a.service.setManualMode(true);
   a.ack();
+  await a.confirmActivation();
   await fresh;
   expect(a.wire.at(-1)).toMatchObject({ linear_x: 0, angular_z: 0 });
 });
@@ -136,6 +149,7 @@ it("one session locks without toggling manual off after a brief maneuver", async
   await unlock;
   const start = a.service.setManualMode(true);
   a.ack();
+  await a.confirmActivation();
   await start;
   a.state(true);
   a.service.setManualKeyState("s", true);
@@ -175,6 +189,7 @@ it("locks even if release is rejected after the operator has let go of the keys"
   const a = session();
   const start = a.service.setManualMode(true);
   a.ack();
+  await a.confirmActivation();
   await start;
   a.state(true);
   a.service.setManualKeyState("w", true);
@@ -210,11 +225,12 @@ it("locking supersedes an in-flight activation even if its ack arrives last", as
   expect(a.wire.some(m => m.op === "set_manual_cmd")).toBe(false);
 });
 
-it("still releases on lock when a stale inactive sample follows the activation ack", async () => {
+it("cuts an established session on inactive telemetry and still releases on lock", async () => {
   const a = session();
   a.state(false);
   const start = a.service.setManualMode(true);
   a.ack();
+  await a.confirmActivation();
   await start;
   a.receive({ op: "nav_telemetry", manual_enabled: false });
   a.receive({ op: "nav_telemetry", manual_enabled: false });
@@ -228,4 +244,74 @@ it("still releases on lock when a stale inactive sample follows the activation a
   a.state(false);
   await lock;
   expect(a.service.getState()).toMatchObject({ controlLocked: true, robotManualEnabled: false });
+});
+
+it("waits through stale telemetry after ack and requires fresh navigation before sending", async () => {
+  const a = session();
+  const start = a.service.setManualMode(true);
+  a.ack();
+  await vi.advanceTimersByTimeAsync(0);
+  a.receive({ op: "nav_telemetry", manual_enabled: false });
+  a.service.setManualKeyState("w", true);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(a.service.getState()).toMatchObject({ manualMode: false, manualEnablePending: true });
+  expect(a.wire.map(m => m.op)).toEqual(["set_manual_mode"]);
+  a.service.setManualKeyState("w", false);
+  await a.confirmActivation();
+  await start;
+  expect(a.service.getState().manualMode).toBe(true);
+  expect(a.wire.at(-1)).toMatchObject({ op: "set_manual_cmd", linear_x: 0, angular_z: 0 });
+  expect(a.modes()).toHaveLength(1);
+});
+
+it("rejects positive telemetry contradicted by the new ROS query", async () => {
+  const a = session();
+  const start = a.service.setManualMode(true);
+  a.ack();
+  await a.confirmActivation(false);
+  await expect(start).rejects.toThrow("activación");
+  expect(a.wire.some(m => m.op === "set_manual_cmd")).toBe(false);
+});
+
+it("never starts from late telemetry after activation timeout", async () => {
+  const a = session();
+  const start = a.service.setManualMode(true);
+  a.ack();
+  const result = expect(start).rejects.toThrow("Activación");
+  await vi.advanceTimersByTimeAsync(5001);
+  await result;
+  a.receive({ op: "nav_telemetry", manual_enabled: true });
+  expect(a.service.getState().manualMode).toBe(false);
+  expect(a.wire.some(m => m.op === "set_manual_cmd")).toBe(false);
+});
+
+it("does not accept a delayed positive state if telemetry switched off during the query", async () => {
+  const a = session();
+  const start = a.service.setManualMode(true);
+  a.ack();
+  await vi.advanceTimersByTimeAsync(0);
+  a.receive({ op: "nav_telemetry", manual_enabled: true });
+  await vi.advanceTimersByTimeAsync(0);
+  const query = a.wire.at(-1)!;
+  a.receive({ op: "nav_telemetry", manual_enabled: false });
+  a.receive({ op: "state", client_req_id: query.client_req_id, ok: true, control_locked: false,
+    manual_enabled: true, nav: { available: true, ok: true, manual_enabled: true } });
+  await expect(start).rejects.toThrow("activación");
+  expect(a.wire.some(m => m.op === "set_manual_cmd")).toBe(false);
+});
+
+it("remote stop interrupts pending activation without waiting for telemetry", async () => {
+  const a = session();
+  a.service.setRemoteStopEnabled(true);
+  const start = a.service.setManualMode(true);
+  a.ack();
+  await vi.advanceTimersByTimeAsync(0);
+  const stop = a.service.activateRemoteStop();
+  const frame = a.wire.at(-1)!;
+  expect(frame.op).toBe("activate_remote_stop");
+  a.receive({ op: "ack", request: frame.op, client_req_id: frame.client_req_id, ok: true });
+  await stop;
+  await expect(start).rejects.toThrow("interrumpido");
+  a.receive({ op: "nav_telemetry", manual_enabled: true });
+  expect(a.wire.some(m => m.op === "set_manual_cmd")).toBe(false);
 });

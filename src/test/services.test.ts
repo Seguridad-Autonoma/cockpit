@@ -20,6 +20,13 @@ function installStorageMock(seed: Record<string, string> = {}): void {
   });
 }
 
+async function enableManual(service: NavigationService, publish: (message: Record<string, unknown>) => void) {
+  const activation = service.setManualMode(true);
+  await Promise.resolve();
+  publish({ op: "nav_telemetry", manual_enabled: true });
+  await activation;
+}
+
 describe("services", () => {
   it("enforces the standard user speed floor and skips the forbidden interval", () => {
     const user = new NavigationService({} as never, { linearSpeed: 1.7 }, true);
@@ -61,6 +68,8 @@ describe("services", () => {
     let publish!: (message: Record<string, unknown>) => void;
     const dispatcher = {
       subscribeState: (callback: typeof publish) => { publish = callback; },
+      requestState: vi.fn().mockResolvedValue({ op: "state", ok: true, control_locked: false, manual_enabled: true,
+        nav: { available: true, ok: true, manual_enabled: true } }),
       requestManualMode: vi.fn().mockResolvedValueOnce({ op: "ack", ok: true })
         .mockResolvedValueOnce({ op: "ack", ok: false, error: "Manual release rejected" })
         .mockImplementationOnce(() => new Promise((resolve) => { confirmRelease = resolve; })),
@@ -79,7 +88,7 @@ describe("services", () => {
       service.setPatrolDepartEntryFromSelected();
     }
     const start = () => kind === "route" ? service.sendRouteMission() : service.sendPatrolMission();
-    await service.setManualMode(true);
+    await enableManual(service, publish);
 
     await expect(start()).rejects.toThrow("Manual release rejected");
     expect(service.getState().manualDisablePending).toBe(false);
@@ -1346,6 +1355,8 @@ describe("services", () => {
     let publish!: (message: Record<string, unknown>) => void;
     const dispatcher = {
       subscribeState: (callback: typeof publish) => { publish = callback; },
+      requestState: vi.fn().mockResolvedValue({ op: "state", ok: true, control_locked: false, manual_enabled: true,
+        nav: { available: true, ok: true, manual_enabled: true } }),
       requestGoal: vi.fn(),
       requestCancelGoal: vi.fn(),
       requestManualMode: vi.fn<() => Promise<Nav2IncomingMessage>>().mockResolvedValue({
@@ -1369,7 +1380,7 @@ describe("services", () => {
     };
     const service = new NavigationService(dispatcher as never);
     await service.unlockControls();
-    await service.setManualMode(true);
+    await enableManual(service, publish);
     service.setManualKeyState("w", true);
     service.setManualKeyState("a", true);
     await Promise.resolve();
@@ -1391,6 +1402,8 @@ describe("services", () => {
       let publish!: (message: Record<string, unknown>) => void;
       const dispatcher = {
         subscribeState: (callback: typeof publish) => { publish = callback; },
+        requestState: vi.fn().mockResolvedValue({ op: "state", ok: true, control_locked: false, manual_enabled: true,
+          nav: { available: true, ok: true, manual_enabled: true } }),
         requestManualMode: vi.fn().mockResolvedValue({ op: "ack", ok: true }),
         requestManualCommand: vi.fn().mockResolvedValue({ op: "ack", ok: true }),
         requestControlLock: vi.fn().mockResolvedValue({ op: "ack", ok: true })
@@ -1399,7 +1412,7 @@ describe("services", () => {
         linearSpeed: 1.2, steeringAngleDeg: 20, loopIntervalMs: 50
       });
       await service.unlockControls();
-      await service.setManualMode(true);
+      await enableManual(service, publish);
       service.setManualJoystick(0.5, -0.5);
       await vi.advanceTimersByTimeAsync(50);
       expect(dispatcher.requestManualCommand).toHaveBeenLastCalledWith(0.6, expect.any(Number), false);
@@ -1414,7 +1427,7 @@ describe("services", () => {
       publish({ manual_enabled: false });
       await lock;
       await service.unlockControls();
-      await service.setManualMode(true);
+      await enableManual(service, publish);
       expect(dispatcher.requestManualCommand).toHaveBeenLastCalledWith(0, 0, false);
       const exit = service.setManualMode(false);
       await Promise.resolve();

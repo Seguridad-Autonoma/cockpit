@@ -50,3 +50,21 @@ Se compiló un archivo Git de `salus_robot@b487d63` en ROS 2 Humble con `salus_i
 - Ejemplo de salida en la segunda maniobra. Solicitud y acuse con `client_req_id=robot.set_manual_mode.1780284612-323582534-3225787746-3891835283`, `ok=true`, `enabled_after=false`. El estado completo del puente dio `control_locked=true` y `manual_enabled=false`. La consulta ROS independiente confirmó `false, 0, 0`.
 
 La discrepancia de activación todavía puede impedir iniciar la maniobra. Se mantiene el corte de consignas ante información contradictoria. No se verificaron dos navegadores con ROS ni el vehículo físico.
+
+## Corrección de la activación con telemetría atrasada · 21/12/2026
+
+El acuse del servicio y la publicación periódica de navegación avanzan por vías distintas. El puente puede enviar una muestra inactiva de su caché después de confirmar la activación. En `3de74d2` esa muestra podía cortar el mando local recién adquirido. En dos pruebas se retuvo una muestra inactiva real del puente y se entregó al dispatcher después del acuse. En ambas ROS quedó activo con el mando local inactivo antes de la maniobra.
+
+Cockpit mantiene pendiente la activación tras el acuse correlacionado. Espera hasta cinco segundos por una telemetría activa y pide un nuevo `get_state`. Antes de transmitir comprueba la respuesta de navegación disponible y activa, el desbloqueo, la ausencia de parada remota y que no haya llegado otra muestra inactiva durante la consulta. Un bloqueo, desconexión o parada local interrumpe la activación. Una muestra inactiva con el mando ya establecido sigue cortando las consignas. Una respuesta tardía por sí sola no reinicia la conducción.
+
+Se repitió la prueba integrada anterior con una sesión, sin navegador ni hardware. Se verificaron reversa con giro, avance, bloqueo sin pulsar Manual y nuevo desbloqueo. En cada grupo se mantuvo avance hasta el bloqueo en la última corrida.
+
+| Condición | Secuencias completas | Tiempo de activación observado |
+| --- | ---: | --- |
+| Muestra inactiva retenida hasta después del acuse | 4/4 | Sin medición |
+| Navegación a 5 Hz, sin intervenir mensajes | 4/4 | 213–261 ms |
+| Navegación a 1 Hz, sin intervenir mensajes | 4/4 | 258–731 ms |
+
+Con 5 Hz también ocurrió espontáneamente la secuencia acuse positivo, telemetría inactiva, telemetría activa y estado confirmado. La activación tardó 261 ms. En las doce corridas, el puente y la consulta ROS directa confirmaron manual inactivo al bloquear. Las consignas quedaron en cero, sin órdenes nuevas en el segundo posterior ni en los 500 ms tras volver a desbloquear. Son tiempos locales con el perfil aislado anterior. No estiman la latencia en campo.
+
+Compilación web correcta y suite predeterminada de 59 archivos con 324 pruebas aprobadas y una omitida. Se mantienen pendientes la revisión y la validación de interfaz con dos navegadores y ROS.

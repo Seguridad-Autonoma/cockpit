@@ -2559,6 +2559,11 @@ export class NavigationService {
   async activateRemoteStop(): Promise<void> {
     if (!this.state.remoteStopEnabled || this.state.remoteStopStatus === "pending") return;
     const requestId = ++this.remoteStopRequestId;
+    if (this.state.manualEnablePending) {
+      this.interruptManualControl();
+      this.clearManualIntent();
+      this.updateManualLoopLifecycle();
+    }
     this.state = { ...this.state, remoteStopStatus: "pending" };
     this.emit();
     let status: NavigationState["remoteStopStatus"] = "unconfirmed";
@@ -3176,7 +3181,8 @@ export class NavigationService {
   }
 
   private manualGeneration = 0;
-  private finishRelease?: (error?: Error) => void;
+  private inactiveManualSamples = 0;
+  private manualConfirmation?: { enabled: boolean; finish: (error?: Error) => void };
 
   private async releaseManualForMission(): Promise<void> {
     if (this.state.manualDisablePending || this.state.manualEnablePending) {
@@ -3187,17 +3193,19 @@ export class NavigationService {
     }
   }
 
-  private waitForManualRelease(): Promise<void> {
+  private waitForManualTelemetry(enabled: boolean): Promise<void> {
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => this.finishRelease?.(
-        new Error("Salida sin confirmar. Revisá el estado del mando en el rover.")
-      ), 5000);
-      this.finishRelease = (error) => {
+      const finish = (error?: Error) => {
         clearTimeout(timeout);
-        this.finishRelease = undefined;
+        this.manualConfirmation = undefined;
         if (error) reject(error);
         else resolve();
       };
+      const timeout = setTimeout(() => finish(new Error(
+        enabled ? "Activación sin confirmar. Revisá el estado del mando en el rover."
+          : "Salida sin confirmar. Revisá el estado del mando en el rover."
+      )), 5000);
+      this.manualConfirmation = { enabled, finish };
     });
   }
 
@@ -3208,9 +3216,13 @@ export class NavigationService {
     if (enabled && this.state.controlLocked) {
       throw new Error(`Controls are locked (${this.state.controlLockReason || "locked"})`);
     }
+    if (enabled && this.state.remoteStopStatus !== "idle") {
+      throw new Error("Revisá la parada remota antes de activar el mando");
+    }
     if (enabled && (this.state.manualExitUnconfirmed || this.state.robotManualEnabled && !this.state.manualMode)) {
       throw new Error("Primero desactivá el mando del rover");
     }
+    this.manualConfirmation?.finish(new Error("Cambio de mando interrumpido"));
     const generation = ++this.manualGeneration;
     const local = this.state.manualMode;
     const brakeHeld = this.state.manualBrakeHeld;
@@ -3229,8 +3241,25 @@ export class NavigationService {
       if (response.ok !== true || (typeof response.enabled_after === "boolean" && response.enabled_after !== enabled)) {
         throw new Error(response.error || "El rover no confirmó el cambio de mando");
       }
-      if (!enabled) {
-        const confirmation = this.waitForManualRelease();
+      if (enabled) {
+        // The ack can overtake an inactive sample cached by the bridge. Wait
+        // for its stream to catch up, then check the live ROS service before
+        // starting the command loop. Neither source grants control on its own.
+        await this.waitForManualTelemetry(true);
+        if (generation !== this.manualGeneration) throw new Error("Cambio de mando interrumpido");
+        const inactiveBeforeQuery = this.inactiveManualSamples;
+        const snapshot = await this.robotDispatcher.requestState();
+        const nav = asRecord(snapshot.nav);
+        if (generation !== this.manualGeneration || this.state.controlLocked ||
+            inactiveBeforeQuery !== this.inactiveManualSamples || this.state.remoteStopStatus !== "idle" ||
+            snapshot.op !== "state" || snapshot.ok !== true || snapshot.control_locked !== false ||
+            snapshot.manual_enabled !== true ||
+            nav?.available !== true || nav.ok !== true || nav.manual_enabled !== true ||
+            this.state.robotManualEnabled !== true) {
+          throw new Error("El rover no confirmó la activación del mando");
+        }
+      } else {
+        const confirmation = this.waitForManualTelemetry(false);
         // Ask for a fresh sample even when compact telemetry is quiet.
         void this.robotDispatcher.requestState?.().catch(() => undefined);
         await confirmation;
@@ -3241,7 +3270,10 @@ export class NavigationService {
       this.state = { ...this.state, manualMode: enabled, manualExitUnconfirmed: false,
         lastStatus: enabled ? "Modo manual activado" : "Modo manual desactivado" };
     } catch (error) {
-      if (generation === this.manualGeneration) this.clearManualIntent();
+      if (generation === this.manualGeneration) {
+        if (enabled) this.state = { ...this.state, manualExitUnconfirmed: true };
+        this.clearManualIntent();
+      }
       throw error;
     } finally {
       if (generation === this.manualGeneration) {
@@ -3684,7 +3716,7 @@ export class NavigationService {
 
   private interruptManualControl(): void {
     this.manualGeneration++;
-    this.finishRelease?.(new Error("Salida interrumpida. Verificá el mando del rover."));
+    this.manualConfirmation?.finish(new Error("Cambio de mando interrumpido"));
     this.state = { ...this.state, manualMode: false, manualEnablePending: false,
       manualDisablePending: false };
   }
@@ -3697,8 +3729,12 @@ export class NavigationService {
       .find(candidate => typeof candidate?.enabled === "boolean");
     const active = telemetry?.manual_enabled ?? manual?.enabled;
     if (typeof active !== "boolean") return;
-    // Only a fresh ROS flag can complete a release. Observers never acquire the loop.
-    if (telemetry?.manual_enabled === false) this.finishRelease?.();
+    if (!active) this.inactiveManualSamples++;
+    const confirmation = this.manualConfirmation;
+    if (confirmation && telemetry?.manual_enabled === confirmation.enabled &&
+        (!confirmation.enabled || message.op === "nav_telemetry")) {
+      confirmation.finish();
+    }
     // Compact telemetry can still contain the sample from before the enable ack.
     // Stop locally on any inactive sample, but keep release armed until a full
     // state confirms it. Never restart the loop from a later active sample.

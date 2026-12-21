@@ -2620,7 +2620,7 @@ export class NavigationService {
         this.state.robotManualEnabled || this.state.manualExitUnconfirmed;
       // Queue zero and release before the lease is locked. Never wait for
       // their acknowledgements to send the lock, even on release failure.
-      const release = releaseManual && active && !this.state.manualDisablePending
+      const release = this.manualAccess && releaseManual && active && !this.state.manualDisablePending
         ? this.setManualMode(false) : undefined;
       const [lockResult, releaseResult] = await Promise.allSettled([this.setControlLock(true), release]);
       if (lockResult.status === "rejected") throw lockResult.reason;
@@ -3180,6 +3180,25 @@ export class NavigationService {
     }
   }
 
+  // Unmanaged connections use the robot lock alone. Managed sessions also
+  // need the controller role, which is specific to this browser instance.
+  private manualAccess = true;
+
+  hasManualAccess(): boolean {
+    return this.manualAccess;
+  }
+
+  setManualAccess(allowed: boolean): void {
+    if (this.manualAccess === allowed) return;
+    this.manualAccess = allowed;
+    if (!allowed) {
+      this.interruptManualControl();
+      this.clearManualIntent();
+      this.updateManualLoopLifecycle();
+      this.emit();
+    }
+  }
+
   private manualGeneration = 0;
   private inactiveManualSamples = 0;
   private manualConfirmation?: { enabled: boolean; finish: (error?: Error) => void };
@@ -3210,6 +3229,7 @@ export class NavigationService {
   }
 
   async setManualMode(enabled: boolean): Promise<void> {
+    if (!this.manualAccess) throw new Error("Tomá el control del rover para usar el mando manual");
     if (this.state.manualDisablePending || (enabled && (this.state.manualEnablePending || this.lockingControls))) {
       throw new Error("Cambio de mando pendiente");
     }
@@ -3573,7 +3593,7 @@ export class NavigationService {
   }
 
   setManualKeyState(key: keyof ManualKeysState, pressed: boolean): void {
-    if (pressed && (this.lockingControls || this.state.controlLocked || this.state.manualDisablePending ||
+    if (pressed && (!this.manualAccess || this.lockingControls || this.state.controlLocked || this.state.manualDisablePending ||
       this.state.manualExitUnconfirmed || (!this.state.manualMode && this.state.robotManualEnabled))) return;
     const nextPressed = pressed === true;
     if (this.state.manualKeys[key] === nextPressed) return;
@@ -3592,7 +3612,7 @@ export class NavigationService {
   }
 
   setManualBrakeHeld(pressed: boolean): void {
-    if (pressed && (this.lockingControls || this.state.controlLocked || this.state.manualDisablePending ||
+    if (pressed && (!this.manualAccess || this.lockingControls || this.state.controlLocked || this.state.manualDisablePending ||
       this.state.manualExitUnconfirmed || (!this.state.manualMode && this.state.robotManualEnabled))) return;
     const nextPressed = pressed === true;
     if (this.state.manualBrakeHeld === nextPressed) return;

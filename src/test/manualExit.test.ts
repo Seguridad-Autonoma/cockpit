@@ -315,3 +315,53 @@ it("remote stop interrupts pending activation without waiting for telemetry", as
   a.receive({ op: "nav_telemetry", manual_enabled: true });
   expect(a.wire.some(m => m.op === "set_manual_cmd")).toBe(false);
 });
+
+it("ignores spectator driving keys and toggles even when the controller unlocks", async () => {
+  const a = session();
+  a.service.setManualAccess(false);
+  a.receive({ op: "state", control_locked: false, manual_enabled: false });
+  for (const key of ["w", "a", "s", "d"] as const) a.service.setManualKeyState(key, true);
+  a.service.setManualBrakeHeld(true);
+  await expect(a.service.setManualMode(true)).rejects.toThrow("control del rover");
+  a.state(true);
+  await expect(a.service.setManualMode(false)).rejects.toThrow("control del rover");
+  a.state(false);
+  a.service.setManualAccess(true);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(a.wire).toEqual([]);
+  expect(a.service.getManualKeysSummary()).toBe("-");
+  expect(a.service.getState().manualEnablePending).toBeFalsy();
+  a.service.setManualKeyState("w", true);
+  expect(a.modes().map(m => m.enabled)).toEqual([true]);
+  a.service.setManualAccess(false);
+  a.ack();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(a.service.getState().manualMode).toBe(false);
+  expect(a.wire).toHaveLength(1);
+});
+
+it("drops held intent on displacement without changing the shared mode or disabling stop", async () => {
+  const a = session();
+  const start = a.service.setManualMode(true);
+  a.ack();
+  await a.confirmActivation();
+  await start;
+  a.service.setManualKeyState("w", true);
+  a.service.setManualJoystick(1, 1);
+  const count = a.wire.length;
+  a.service.setManualAccess(false);
+  a.state(true);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(a.wire).toHaveLength(count);
+  expect(a.service.getState()).toMatchObject({ manualMode: false, robotManualEnabled: true });
+  expect(a.service.getManualKeysSummary()).toBe("-");
+  a.service.setRemoteStopEnabled(true);
+  const stop = a.service.activateRemoteStop();
+  const frame = a.wire.at(-1)!;
+  expect(frame.op).toBe("activate_remote_stop");
+  a.receive({ op: "ack", request: frame.op, client_req_id: frame.client_req_id, ok: true });
+  await stop;
+  a.service.setManualAccess(true);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(a.wire).toHaveLength(count + 1);
+});

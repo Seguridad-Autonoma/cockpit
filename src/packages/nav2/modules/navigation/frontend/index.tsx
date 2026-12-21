@@ -2531,6 +2531,9 @@ function registerServices(
     service: connectionService
   });
   connectionService.subscribe((state) => {
+    if (ctx.env.roverControlCsrf) {
+      navigationService.setManualAccess(state.connected && state.roverController === true);
+    }
     if (!state.connected) {
       navigationService.setRemoteStopEnabled(false);
       navigationService.applyLocalControlLock(true, "DISCONNECTED");
@@ -2834,6 +2837,7 @@ function registerCommands(
   ctx.commands.register(
     { id: NavigationCommands.toggleManualMode, title: "Toggle Manual Mode", category: "Navigation" },
     () => {
+      if (!navigationService.hasManualAccess()) return;
       const current = needsManualRelease(navigationService.getState());
       void navigationService.setManualMode(!current).then(() => {
         ctx.eventBus.emit("console.event", {

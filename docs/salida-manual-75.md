@@ -88,3 +88,18 @@ En los cinco casos el nuevo controlador recibió el rover bloqueado, con manual 
 Cuando los controles están desbloqueados y manual apagado, el servidor activa manual temporalmente para aplicar freno durante un segundo. Se registró velocidad y giro cero y freno al 100 %. En el traspaso muestreado cada 125 ms, ROS indicó manual inactivo antes de que el navegador recibiera el rol de controlador.
 
 **Pendiente de interfaz.** Con B al mando y desbloqueado, una pulsación nueva de W en A como espectador emitió una solicitud de activación pese al botón deshabilitado. El proxy la descartó sin acuse. Se vio «Activando mando…» en A, sin cambio en ROS ni consignas. Esta validación no modificó la lógica de control.
+
+## Corrección de los atajos del espectador · 21/12/2026
+
+El botón consultaba el rol local, pero el teclado dependía del bloqueo que comparten ambas sesiones. Al desbloquear el controlador, el espectador podía intentar adquirir el mando. En las conexiones con gestión de acceso, el servicio de navegación ahora exige una conexión activa y el rol de controlador en esa sesión. Al perder el permiso, invalida activaciones pendientes, detiene el bucle y borra entradas sin cambiar el modo del nuevo dueño. El proxy sigue autorizando cada operación. El rol se actualiza por la respuesta de acceso y los latidos de la sesión, por lo que el proxy sigue siendo necesario durante el traspaso.
+
+Se repitió la prueba anterior con dos procesos de Chrome, cuentas distintas y el mismo puente ROS. Cada serie incluyó W, A, S, D, Espacio, F y M. Se inspeccionaron las tramas salientes del espectador, la interfaz, GetNavState y las consignas de ROS.
+
+- Seis series, 42 pulsaciones. Cero solicitudes de modo o consigna del espectador y ningún aviso de activación pendiente. Se cubrieron el espectador inicial con el mando apagado y con el mando activo en reposo, ambos usuarios tras perder el control, una reconexión como espectador y otro traspaso en reposo.
+- El controlador condujo en reversa con giro y avanzó. Al bloquear sin salir de manual se confirmó manual inactivo. El segundo operador pudo activar con W y avanzar a 1,2 m/s en la simulación.
+- Tres traspasos completados. Con bloqueo previo no hubo consignas. Con W pulsada hubo 20 órdenes de freno y, en reposo desbloqueado, 21 de freno. En ambos casos se conservó el mecanismo de frenado. El mando quedó inactivo en los tres. El nuevo desbloqueo no recuperó la tecla mantenida por el operador anterior.
+- Se verificó el botón de bloqueo del espectador con ROS. La parada remota independiente quedó cubierta por la prueba de servicio. No se accionó sobre hardware.
+
+La verificación se realizó sobre la rama local, sin fusionar ni desplegar.
+
+Compilación web correcta. Suite predeterminada de 59 archivos con 326 pruebas aprobadas y una omitida. Las 21 pruebas del servidor pasaron.

@@ -72,7 +72,7 @@ test("a lost SALUS socket leaves control fenced until a fresh connection confirm
   const control = createRoverControl({ stop: link.stop });
   const first = control.open("first", "user");
   const state = {
-    op: "state", control_locked: true, goal_active: false,
+    op: "state", control_locked: true, manual_enabled: false, goal_active: false,
     route_mission: { active: false }, patrol_mission: { active: false }
   };
   try {
@@ -95,6 +95,10 @@ test("a lost SALUS socket leaves control fenced until a fresh connection confirm
     server.once("connection", socket => {
       socket.on("message", raw => {
         const request = JSON.parse(raw);
+        if (request.op === "get_state") {
+          socket.send(JSON.stringify({ ...state, client_req_id: request.client_req_id }));
+          return;
+        }
         assert.equal(request.op, "set_control_lock");
         assert.equal(request.locked, true);
         socket.send(JSON.stringify({ op: "ack", ok: true, control_locked: true, requestId: request.requestId }));
@@ -203,4 +207,80 @@ test("spectators can read operational history without forwarding extra fields", 
   const visits = { op: "history_patrol", patrol_id: "id", stream: "visits",
     route_mission_id: "leg", input_index: "4", through: 100 };
   assert.deepEqual(JSON.parse(send({ ...visits, unexpected: true })), visits);
+});
+
+test("manual release ack alone cannot transfer control while ROS still reports active", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  const link = createSalusLink(`ws://127.0.0.1:${server.address().port}`);
+  const state = { op: "state", control_locked: true, manual_enabled: true, goal_active: false,
+    route_mission: { active: false }, patrol_mission: { active: false } };
+  const requests = [];
+  server.on("connection", socket => {
+    socket.send(JSON.stringify(state));
+    socket.on("message", raw => {
+      const request = JSON.parse(raw);
+      requests.push(request);
+      const response = request.op === "get_state" ? state :
+        { op: "ack", request: request.op, ok: true, control_locked: true, enabled_after: false };
+      socket.send(JSON.stringify({ ...response, client_req_id: request.client_req_id }));
+    });
+  });
+  try {
+    const control = createRoverControl({ stop: link.stop, stopMs: 600 });
+    const owner = control.open("one", "user");
+    await assert.rejects(control.close(owner.id, "one"), { code: "STOP_TIMEOUT" });
+    assert.equal(requests[0].op, "set_control_lock");
+    assert.equal(requests[1].op, "set_manual_mode");
+    assert.equal(requests[1].enabled, false);
+    assert.equal(requests[2].op, "get_state");
+    assert.equal(control.open("two", "user").phase, "fault");
+  } finally {
+    link.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test("two tabs with the same manual request ID receive only their own correlated reply", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  const link = createSalusLink(`ws://127.0.0.1:${server.address().port}`);
+  const received = [];
+  const upstream = [];
+  const connected = once(server, "connection");
+  let ready;
+  const opened = new Promise(resolve => { ready = resolve; });
+  const answers = new Promise(resolve => {
+    for (const id of ["A", "B"]) {
+      link.attach(id, message => {
+        if (message.op === "state") { ready(); return; }
+        received.push([id, message.client_req_id, message.enabled_after]);
+        if (received.length === 2) resolve();
+      }, () => {});
+    }
+  });
+  try {
+    const [socket] = await connected;
+    socket.on("message", raw => {
+      upstream.push(JSON.parse(raw));
+      if (upstream.length === 2) {
+        for (const request of [...upstream].reverse()) {
+          socket.send(JSON.stringify({ op: "ack", request: request.op, ok: true,
+            enabled_after: request.enabled, client_req_id: request.client_req_id }));
+        }
+      }
+    });
+    socket.send(JSON.stringify({ op: "state", manual_enabled: false }));
+    await opened;
+    // Exercise the proxy after authorization, independently of the spectator policy.
+    for (const id of ["A", "B"]) {
+      link.forward(id, JSON.stringify({ op: "set_manual_mode", enabled: id === "A", client_req_id: "same" }));
+    }
+    await answers;
+    assert.notEqual(upstream[0].client_req_id, upstream[1].client_req_id);
+    assert.deepEqual(received, [["B", "same", false], ["A", "same", true]]);
+  } finally {
+    link.close();
+    await new Promise(resolve => server.close(resolve));
+  }
 });

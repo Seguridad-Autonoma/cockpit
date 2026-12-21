@@ -6,6 +6,7 @@ export interface KeybindingDescriptor {
   readonly when?: string;
   readonly args?: unknown[];
   readonly source: "default" | "user";
+  readonly repeat?: boolean;
   readonly weight?: number;
 }
 

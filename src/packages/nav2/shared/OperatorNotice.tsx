@@ -12,7 +12,7 @@ export function useManualControl(runtime: ModuleContext): boolean {
       return;
     }
     return runtime.getService<NavigationService>("nav2.service.navigation").subscribe((state) => {
-      setManualControl(state.manualMode || state.manualDisablePending);
+      setManualControl(state.manualMode || state.manualDisablePending || !!state.robotManualEnabled);
     });
   }, [runtime]);
 

@@ -20,6 +20,7 @@ function useRoverAccess(service: ConnectionService, csrf?: string) {
   const actionPending = useRef(false);
 
   function update(value: Access | null) {
+    service.setRoverController(value?.mode === "controller");
     current.current = value;
     setAccess(value);
   }

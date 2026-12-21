@@ -13,6 +13,7 @@ export interface ConnectionState {
   connecting: boolean;
   connected: boolean;
   connectedPreset?: ConnectionPreset;
+  roverController?: boolean;
   lastError: string;
   txBytes: number;
   rxBytes: number;
@@ -133,6 +134,12 @@ export class ConnectionService {
 
   getState(): ConnectionState {
     return { ...this.state };
+  }
+
+  setRoverController(controller: boolean): void {
+    if (this.state.roverController === controller) return;
+    this.state = { ...this.state, roverController: controller };
+    this.emit();
   }
 
   setClientProfile(profile: string): void {

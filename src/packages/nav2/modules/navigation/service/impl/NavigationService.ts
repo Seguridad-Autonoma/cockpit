@@ -225,6 +225,8 @@ export interface NavigationState {
   manualMode: boolean;
   robotManualEnabled?: boolean;
   manualDisablePending: boolean;
+  manualEnablePending?: boolean;
+  manualExitUnconfirmed?: boolean;
   manualLinearSpeed: number;
   manualWaypointDirection: boolean;
   manualSteeringAngleDeg: number;
@@ -1518,21 +1520,9 @@ export class NavigationService {
     this.emit();
   }
 
-  toggleGoalMode(): boolean {
+  async toggleGoalMode(): Promise<boolean> {
     const next = !this.state.goalMode;
-    this.state = {
-      ...this.state,
-      goalMode: next,
-      manualMode: next ? false : this.state.manualMode,
-      manualWaypointDirection: next,
-      manualDisablePending: next ? false : this.state.manualDisablePending,
-      lastStatus: next ? "Goal mode ON" : "Goal mode OFF"
-    };
-    if (next) {
-      this.clearManualIntent();
-      this.updateManualLoopLifecycle();
-    }
-    this.emit();
+    await this.setGoalMode(next, !this.state.routeLibrary.connected);
     return next;
   }
 
@@ -1541,18 +1531,14 @@ export class NavigationService {
     if (enabled && this.state.controlLocked && !localDraft) {
       throw new Error(`Controls are locked (${this.state.controlLockReason || "locked"})`);
     }
-    if (enabled && this.state.manualMode && !localDraft) {
-      const response = await this.robotDispatcher.requestManualMode(false);
-      if (response.ok === false) {
-        throw new Error(response.error ?? "Disable manual mode failed");
-      }
+    if (enabled && (!localDraft || this.state.manualMode || this.state.manualEnablePending)) {
+      await this.releaseManualForMission();
     }
     this.state = {
       ...this.state,
       goalMode: enabled,
       manualMode: enabled ? false : this.state.manualMode,
       manualWaypointDirection: enabled,
-      manualDisablePending: enabled ? false : this.state.manualDisablePending,
       lastStatus: enabled ? "Goal mode ON" : "Goal mode OFF"
     };
     if (enabled) {
@@ -1573,6 +1559,9 @@ export class NavigationService {
     }
     if (this.state.controlLocked && !(offlineDraft && !this.state.routeLibrary.connected)) {
       throw new Error(`Controls are locked (${this.state.controlLockReason || "locked"})`);
+    }
+    if (this.state.manualMode || this.state.manualEnablePending || this.state.manualDisablePending) {
+      throw new Error("Desactivá el mando antes de editar la ruta");
     }
     const anchor = target >= 0 ? this.state.waypoints[target] : null;
     const anchorId = anchor ? waypointLocalId(anchor) : "";
@@ -2570,6 +2559,11 @@ export class NavigationService {
   async activateRemoteStop(): Promise<void> {
     if (!this.state.remoteStopEnabled || this.state.remoteStopStatus === "pending") return;
     const requestId = ++this.remoteStopRequestId;
+    if (this.state.manualEnablePending) {
+      this.interruptManualControl();
+      this.clearManualIntent();
+      this.updateManualLoopLifecycle();
+    }
     this.state = { ...this.state, remoteStopStatus: "pending" };
     this.emit();
     let status: NavigationState["remoteStopStatus"] = "unconfirmed";
@@ -2616,8 +2610,24 @@ export class NavigationService {
     }
   }
 
-  async lockControls(): Promise<void> {
-    await this.setControlLock(true);
+  private lockingControls = false;
+
+  async lockControls(releaseManual = true): Promise<void> {
+    if (this.lockingControls) throw new Error("Bloqueo en curso");
+    this.lockingControls = true;
+    try {
+      const active = this.state.manualMode || this.state.manualEnablePending ||
+        this.state.robotManualEnabled || this.state.manualExitUnconfirmed;
+      // Queue zero and release before the lease is locked. Never wait for
+      // their acknowledgements to send the lock, even on release failure.
+      const release = this.manualAccess && releaseManual && active && !this.state.manualDisablePending
+        ? this.setManualMode(false) : undefined;
+      const [lockResult, releaseResult] = await Promise.allSettled([this.setControlLock(true), release]);
+      if (lockResult.status === "rejected") throw lockResult.reason;
+      if (releaseResult.status === "rejected") throw releaseResult.reason;
+    } finally {
+      this.lockingControls = false;
+    }
   }
 
   async unlockControls(graceMs = 2000): Promise<void> {
@@ -2628,7 +2638,7 @@ export class NavigationService {
     this.applyControlLockUpdate({
       locked,
       reason
-    });
+    }, { overrideGrace: reason === "DISCONNECTED" });
   }
 
   startControlHeartbeat(intervalMs = 1000): void {
@@ -3165,62 +3175,140 @@ export class NavigationService {
     if (this.state.controlLocked) {
       throw new Error(`Controls are locked (${this.state.controlLockReason || "locked"})`);
     }
-    if (this.state.manualMode || this.state.robotManualEnabled || this.state.manualDisablePending) {
+    if (this.state.manualMode || this.state.robotManualEnabled || this.state.manualDisablePending || this.state.manualEnablePending || this.state.manualExitUnconfirmed) {
       throw new Error("Manual control is active");
     }
   }
 
-  private async releaseManualForMission(): Promise<void> {
-    if (this.state.manualDisablePending) {
-      throw new Error("Manual mode change is already pending");
-    }
-    if (!this.state.manualMode && !this.state.robotManualEnabled) return;
+  // Unmanaged connections use the robot lock alone. Managed sessions also
+  // need the controller role, which is specific to this browser instance.
+  private manualAccess = true;
 
-    this.state = {
-      ...this.state,
-      manualDisablePending: true,
-      lastStatus: "Disabling manual mode to start mission..."
-    };
-    this.emit();
-    try {
-      await this.setManualMode(false);
-    } catch (error) {
-      this.state = { ...this.state, manualDisablePending: false };
+  hasManualAccess(): boolean {
+    return this.manualAccess;
+  }
+
+  setManualAccess(allowed: boolean): void {
+    if (this.manualAccess === allowed) return;
+    this.manualAccess = allowed;
+    if (!allowed) {
+      this.interruptManualControl();
+      this.clearManualIntent();
+      this.updateManualLoopLifecycle();
       this.emit();
-      throw error;
     }
   }
 
+  private manualGeneration = 0;
+  private inactiveManualSamples = 0;
+  private manualConfirmation?: { enabled: boolean; finish: (error?: Error) => void };
+
+  private async releaseManualForMission(): Promise<void> {
+    if (this.state.manualDisablePending || this.state.manualEnablePending) {
+      throw new Error("Cambio de mando pendiente");
+    }
+    if (this.state.manualMode || this.state.robotManualEnabled || this.state.manualExitUnconfirmed) {
+      await this.setManualMode(false);
+    }
+  }
+
+  private waitForManualTelemetry(enabled: boolean): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const finish = (error?: Error) => {
+        clearTimeout(timeout);
+        this.manualConfirmation = undefined;
+        if (error) reject(error);
+        else resolve();
+      };
+      const timeout = setTimeout(() => finish(new Error(
+        enabled ? "Activación sin confirmar. Revisá el estado del mando en el rover."
+          : "Salida sin confirmar. Revisá el estado del mando en el rover."
+      )), 5000);
+      this.manualConfirmation = { enabled, finish };
+    });
+  }
+
   async setManualMode(enabled: boolean): Promise<void> {
-    if (enabled && this.state.manualDisablePending) {
-      throw new Error("Manual mode change is already pending");
+    if (!this.manualAccess) throw new Error("Tomá el control del rover para usar el mando manual");
+    if (this.state.manualDisablePending || (enabled && (this.state.manualEnablePending || this.lockingControls))) {
+      throw new Error("Cambio de mando pendiente");
     }
     if (enabled && this.state.controlLocked) {
       throw new Error(`Controls are locked (${this.state.controlLockReason || "locked"})`);
     }
-    const response = await this.robotDispatcher.requestManualMode(enabled);
-    if (response.ok === false) {
-      throw new Error(response.error ?? "Set manual mode failed");
+    if (enabled && this.state.remoteStopStatus !== "idle") {
+      throw new Error("Revisá la parada remota antes de activar el mando");
     }
-    this.state = {
-      ...this.state,
-      goalMode: enabled ? false : this.state.goalMode,
-      manualMode: enabled,
-      robotManualEnabled: enabled,
-      manualDisablePending: false,
-      lastStatus: enabled ? "Manual mode ON" : "Manual mode OFF"
-    };
+    if (enabled && (this.state.manualExitUnconfirmed || this.state.robotManualEnabled && !this.state.manualMode)) {
+      throw new Error("Primero desactivá el mando del rover");
+    }
+    this.manualConfirmation?.finish(new Error("Cambio de mando interrumpido"));
+    const generation = ++this.manualGeneration;
+    const local = this.state.manualMode;
+    const brakeHeld = this.state.manualBrakeHeld;
+    this.state = { ...this.state, manualMode: false, manualEnablePending: enabled,
+      manualDisablePending: !enabled, manualExitUnconfirmed: !enabled };
     if (!enabled) {
       this.clearManualIntent();
+      this.updateManualLoopLifecycle();
+      // Never delay the release request waiting for the neutral command's ack.
+      if (local) void this.robotDispatcher.requestManualCommand?.(0, 0, brakeHeld)?.catch(() => undefined);
     }
-    this.updateManualLoopLifecycle();
     this.emit();
+    try {
+      const response = await this.robotDispatcher.requestManualMode(enabled);
+      if (generation !== this.manualGeneration) throw new Error("Cambio de mando interrumpido");
+      if (response.ok !== true || (typeof response.enabled_after === "boolean" && response.enabled_after !== enabled)) {
+        throw new Error(response.error || "El rover no confirmó el cambio de mando");
+      }
+      if (enabled) {
+        // The ack can overtake an inactive sample cached by the bridge. Wait
+        // for its stream to catch up, then check the live ROS service before
+        // starting the command loop. Neither source grants control on its own.
+        await this.waitForManualTelemetry(true);
+        if (generation !== this.manualGeneration) throw new Error("Cambio de mando interrumpido");
+        const inactiveBeforeQuery = this.inactiveManualSamples;
+        const snapshot = await this.robotDispatcher.requestState();
+        const nav = asRecord(snapshot.nav);
+        if (generation !== this.manualGeneration || this.state.controlLocked ||
+            inactiveBeforeQuery !== this.inactiveManualSamples || this.state.remoteStopStatus !== "idle" ||
+            snapshot.op !== "state" || snapshot.ok !== true || snapshot.control_locked !== false ||
+            snapshot.manual_enabled !== true ||
+            nav?.available !== true || nav.ok !== true || nav.manual_enabled !== true ||
+            this.state.robotManualEnabled !== true) {
+          throw new Error("El rover no confirmó la activación del mando");
+        }
+      } else {
+        const confirmation = this.waitForManualTelemetry(false);
+        // Ask for a fresh sample even when compact telemetry is quiet.
+        void this.robotDispatcher.requestState?.().catch(() => undefined);
+        await confirmation;
+      }
+      if (generation !== this.manualGeneration || (!enabled && this.state.robotManualEnabled)) {
+        throw new Error("El rover no confirmó la salida del mando");
+      }
+      this.state = { ...this.state, manualMode: enabled, manualExitUnconfirmed: false,
+        lastStatus: enabled ? "Modo manual activado" : "Modo manual desactivado" };
+    } catch (error) {
+      if (generation === this.manualGeneration) {
+        if (enabled) this.state = { ...this.state, manualExitUnconfirmed: true };
+        this.clearManualIntent();
+      }
+      throw error;
+    } finally {
+      if (generation === this.manualGeneration) {
+        this.state = { ...this.state, manualEnablePending: false, manualDisablePending: false };
+        this.updateManualLoopLifecycle();
+        this.emit();
+      }
+    }
   }
 
   async sendManualCommand(input: ManualCommandInput): Promise<void> {
     if (this.state.controlLocked) {
       throw new Error(`Controls are locked (${this.state.controlLockReason || "locked"})`);
     }
+    if (!this.state.manualMode || this.state.manualDisablePending) throw new Error("Mando inactivo");
     if (!Number.isFinite(input.linearX) || !Number.isFinite(input.angularZ)) {
       throw new Error("Invalid manual command input");
     }
@@ -3505,6 +3593,8 @@ export class NavigationService {
   }
 
   setManualKeyState(key: keyof ManualKeysState, pressed: boolean): void {
+    if (pressed && (!this.manualAccess || this.lockingControls || this.state.controlLocked || this.state.manualDisablePending ||
+      this.state.manualExitUnconfirmed || (!this.state.manualMode && this.state.robotManualEnabled))) return;
     const nextPressed = pressed === true;
     if (this.state.manualKeys[key] === nextPressed) return;
     this.state = {
@@ -3522,6 +3612,8 @@ export class NavigationService {
   }
 
   setManualBrakeHeld(pressed: boolean): void {
+    if (pressed && (!this.manualAccess || this.lockingControls || this.state.controlLocked || this.state.manualDisablePending ||
+      this.state.manualExitUnconfirmed || (!this.state.manualMode && this.state.robotManualEnabled))) return;
     const nextPressed = pressed === true;
     if (this.state.manualBrakeHeld === nextPressed) return;
     this.state = {
@@ -3551,7 +3643,7 @@ export class NavigationService {
   }
 
   private autoEnableManualModeFromTeleop(): void {
-    if (this.state.manualMode || this.state.manualDisablePending || this.state.controlLocked) return;
+    if (this.state.manualMode || this.state.manualEnablePending || this.state.manualDisablePending || this.state.controlLocked) return;
     void this.setManualMode(true).catch((error) => {
       this.state = {
         ...this.state,
@@ -3575,11 +3667,7 @@ export class NavigationService {
       lastStatus: locked ? "Controls locked" : "Controls unlocked"
     };
     if (locked) {
-      this.state = {
-        ...this.state,
-        manualMode: false,
-        manualDisablePending: false
-      };
+      if (!this.state.manualDisablePending) this.interruptManualControl();
       this.clearManualIntent();
       this.updateManualLoopLifecycle();
     }
@@ -3639,55 +3727,50 @@ export class NavigationService {
       unlockGraceUntilMs: nextUnlockGraceUntilMs
     };
     if (nextLocked) {
-      this.state = {
-        ...this.state,
-        manualMode: false,
-        manualDisablePending: false
-      };
+      if (!this.state.manualDisablePending || nextReason === "DISCONNECTED") this.interruptManualControl();
       this.clearManualIntent();
       this.updateManualLoopLifecycle();
     }
     this.emit();
   }
 
+  private interruptManualControl(): void {
+    this.manualGeneration++;
+    this.manualConfirmation?.finish(new Error("Cambio de mando interrumpido"));
+    this.state = { ...this.state, manualMode: false, manualEnablePending: false,
+      manualDisablePending: false };
+  }
+
   private applyManualControlPayload(message: Record<string, unknown>): void {
-    if (!message || typeof message !== "object") return;
+    if (message.op === "ack" || message.ok === false) return;
     const candidates = messageCandidates(message);
-    const manual = candidates
-      .map((candidate) => asRecord(candidate.manual_control))
-      .find((value): value is Record<string, unknown> => value !== null);
-    const telemetry = candidates.find((candidate) => typeof candidate.manual_enabled === "boolean");
-    const robotManualEnabled = telemetry ? telemetry.manual_enabled === true : this.state.robotManualEnabled;
-    if (robotManualEnabled !== this.state.robotManualEnabled) {
-      // Remote telemetry gates mission starts without acquiring the local manual command loop.
-      this.state = { ...this.state, robotManualEnabled };
-      this.emit();
+    const telemetry = candidates.find(candidate => typeof candidate.manual_enabled === "boolean");
+    const manual = candidates.map(candidate => asRecord(candidate.manual_control))
+      .find(candidate => typeof candidate?.enabled === "boolean");
+    const active = telemetry?.manual_enabled ?? manual?.enabled;
+    if (typeof active !== "boolean") return;
+    if (!active) this.inactiveManualSamples++;
+    const confirmation = this.manualConfirmation;
+    if (confirmation && telemetry?.manual_enabled === confirmation.enabled &&
+        (!confirmation.enabled || message.op === "nav_telemetry")) {
+      confirmation.finish();
     }
-    if (!manual) return;
-    const enabledFromServer = manual.enabled === true;
-    if (this.state.manualDisablePending && enabledFromServer) {
-      return;
-    }
-
-    const nextLinear = Number(manual.linear_x_cmd ?? 0);
-    const nextAngular = Number(manual.angular_z_cmd ?? 0);
-    const safeLinear = Number.isFinite(nextLinear) ? nextLinear : 0;
-    const safeAngular = Number.isFinite(nextAngular) ? nextAngular : 0;
-
-    this.state = {
-      ...this.state,
-      goalMode: enabledFromServer ? false : this.state.goalMode,
-      manualMode: enabledFromServer,
-      manualCommand: {
-        linearX: safeLinear,
-        angularZ: safeAngular
-      }
-    };
-
-    if (!enabledFromServer) {
+    // Compact telemetry can still contain the sample from before the enable ack.
+    // Stop locally on any inactive sample, but keep release armed until a full
+    // state confirms it. Never restart the loop from a later active sample.
+    const released = message.op === "state" && telemetry?.manual_enabled === false &&
+      !this.state.manualDisablePending;
+    const dropLocal = !active && this.state.manualMode;
+    if (active === this.state.robotManualEnabled && !dropLocal &&
+        !(released && this.state.manualExitUnconfirmed)) return;
+    this.state = { ...this.state, robotManualEnabled: active,
+      manualExitUnconfirmed: released ? false : dropLocal || this.state.manualExitUnconfirmed };
+    if (dropLocal) {
+      this.state = { ...this.state, manualMode: false };
       this.clearManualIntent();
+      this.updateManualLoopLifecycle();
+      if (!released) void this.robotDispatcher.requestState().catch(() => undefined);
     }
-    this.updateManualLoopLifecycle();
     this.emit();
   }
 
@@ -3829,7 +3912,7 @@ export class NavigationService {
       this.state.manualKeys.a ||
       this.state.manualKeys.s ||
       this.state.manualKeys.d;
-    const shouldRun = this.state.manualMode || this.state.manualDisablePending || hasIntent;
+    const shouldRun = !this.state.manualDisablePending && (this.state.manualMode || hasIntent);
     if (shouldRun) {
       if (!this.manualLoopTimer) {
         this.manualLoopTimer = setInterval(() => {

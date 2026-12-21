@@ -1,3 +1,4 @@
+import { manualWarning, needsManualRelease } from "../manualStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModuleContext } from "../../../../../../core/types/module";
 import { MobileMap } from "../../../map/frontend/MobileMap";
@@ -78,13 +79,13 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
     : missionActive ? "Hay una misión activa, pausada o en preparación. Revisala desde Auto."
     : nav.manualDisablePending ? "Esperá a que se desactive el mando anterior."
     : "";
+  const release = needsManualRelease(nav);
   const canDrive = driveBlockReason === "" && (!progressiveSteering || !showConnection);
   const manualStatus = !link.connected || nav.controlLocked ? ""
     : !canCommand ? "Mando no disponible"
     : nav.remoteStopStatus !== "idle" ? "Parada remota activa"
     : nav.remoteLinkStatus ? "Pausa por pérdida de enlace"
     : missionActive ? "Misión en curso o en pausa"
-    : nav.manualDisablePending ? "Desactivando mando…"
     : "";
   const pose = link.connected ? snapshot.robotPose : null;
   const battery = snapshot.robotStatus.batteryPct;
@@ -122,6 +123,9 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
     </header>
     <div className="mobile-grid">
       <aside className="mobile-panel mobile-operation" aria-label="Operación">
+        {manualWarning(nav) && <p role="status">{manualWarning(nav)}</p>}
+        {release && <button type="button" disabled={!canCommand || busy || nav.manualDisablePending}
+          onClick={() => void run(() => navigation.setManualMode(false))}>Desactivar mando manual</button>}
         {manual ? (
           <MobileDrive progressiveSteering={progressiveSteering} brakeTarget={brakeTarget}
             showBrake={!progressiveSteering || !showConnection} service={navigation} state={nav} enabled={canDrive && nav.manualMode}
@@ -129,8 +133,6 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
             releaseKey={`${cameraMain}:${showConnection}:${rearInset}:${fullscreen}`} />
         ) : (
           <>
-            {nav.manualMode && <button type="button" disabled={!canCommand || busy}
-              onClick={() => void run(() => navigation.setManualMode(false))}>Desactivar mando manual</button>}
             <NavigationSidebarPanel runtime={runtime} mobileSection="mission"
               routeSelectionDisabled={!canCommand || busy || missionActive} />
           </>
@@ -167,7 +169,7 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
         {(!progressiveSteering || !showConnection) && <>
           <ControlLockToolbar runtime={runtime} hideLock={showConnection} compact={progressiveSteering} />
           {progressiveSteering && manual && <>
-            {!nav.manualMode && <button type="button" disabled={!canDrive || busy} aria-label="Activar mando manual"
+            {!release && <button type="button" disabled={!canDrive || busy} aria-label="Activar mando manual"
               onClick={() => void run(() => navigation.setManualMode(true))}>Activar manual</button>}
             <div className="mobile-safety-brake" ref={setBrakeTarget} />
           </>}

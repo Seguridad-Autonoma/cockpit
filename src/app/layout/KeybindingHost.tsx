@@ -38,6 +38,7 @@ export function KeybindingHost({ runtime, context }: KeybindingHostProps): null 
       if (!binding) return;
 
       event.preventDefault();
+      if (event.repeat && binding.repeat === false) return;
       execute(binding);
 
       const releaseBinding = runtime.keybindings.getBindingForKey(`${key}:up`, context);

@@ -619,3 +619,26 @@ describe("navigation sidebar and route editor", () => {
     expect(screen.getByText("INICIAR PATRULLA").closest("button")).toBeDisabled();
   });
 });
+
+it("offers release for remote manual mode and waits for the rover after ack", async () => {
+  const runtime = await bootstrapApp();
+  const sidebar = runtime.contributions.get("nav2.sidebar.navigation");
+  if (!sidebar || sidebar.slot !== "sidebar") throw new Error("Navigation sidebar not registered");
+  const navigation = runtime.services.getService<NavigationService>("nav2.service.navigation");
+  const dispatcher = runtime.dispatchers.get("nav2.dispatcher.robot")!.dispatcher as RobotDispatcher;
+  const mode = vi.spyOn(dispatcher, "requestManualMode").mockResolvedValue({ op: "ack", ok: true });
+  navigation.applyLocalControlLock(false, "SIM");
+  const publish = (manual_enabled: boolean) => act(() => {
+    dispatcher.handleIncoming({ op: "nav_telemetry", manual_enabled }, dispatcher.transportId);
+  });
+  render(<>{sidebar.render()}</>);
+  publish(true);
+  expect(screen.getByText(/Mando activo en el rover/)).toBeVisible();
+  fireEvent.click(screen.getByText("CONTROL MANUAL"));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: /MANUAL Desactivar/i })); });
+  expect(mode).toHaveBeenCalledWith(false);
+  expect(screen.getByText(/Salida pendiente/)).toBeVisible();
+  publish(false);
+  await waitFor(() => expect(screen.queryByText(/Salida pendiente/)).toBeNull());
+  expect(mode).toHaveBeenCalledTimes(1);
+});

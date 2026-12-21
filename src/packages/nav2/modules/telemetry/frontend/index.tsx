@@ -495,11 +495,7 @@ export function TelemetrySidebarPanel({ runtime }: { runtime: ModuleContext }): 
     (generalSnapshot.diagnostics as Record<string, unknown> | undefined) ??
     {};
   const connected = connectionState?.connected === true;
-  const { batteryPct, batteryPresent, batteryState } = telemetrySnapshot.robotStatus;
-  const charge = connected && batteryPresent !== false &&
-    !["UNAVAILABLE", "STALE", "LINK_STALE", "SUSPECT"].includes(batteryState.trim().toUpperCase()) &&
-    typeof batteryPct === "number" && Number.isFinite(batteryPct) && batteryPct >= 0 && batteryPct <= 100
-    ? batteryPct : null;
+  const charge = connected ? telemetrySnapshot.robotStatus.batteryPct : null;
   const chargeLevel = batteryChargeWarning(charge);
   const fixQuality = String(gpsStatus.fix_quality ?? "");
   const fixLabels: Record<string, string> = {

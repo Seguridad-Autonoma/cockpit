@@ -13,7 +13,7 @@ function createHost() {
 
   commands.register({ id: "manual.down", title: "Manual down" }, down);
   commands.register({ id: "manual.up", title: "Manual up" }, up);
-  keybindings.register({ key: "w", commandId: "manual.down", source: "default" });
+  keybindings.register({ key: "w", commandId: "manual.down", repeat: false, source: "default" });
   keybindings.register({ key: "w:up", commandId: "manual.up", source: "default" });
 
   const runtime = { commands, keybindings } as never;
@@ -35,6 +35,7 @@ describe("KeybindingHost hold safety", () => {
     const { unmount } = render(<KeybindingHost runtime={host.runtime} context={host.context} />);
 
     pressW();
+    fireEvent.keyDown(window, { code: "KeyW", key: "w", repeat: true });
     fireEvent.blur(window);
     fireEvent.keyUp(window, { code: "KeyW", key: "w" });
 

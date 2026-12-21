@@ -128,9 +128,7 @@ export function createSalusLink(url) {
     },
     async stop({ signal }) {
       let locked = false;
-      let lockRequestedAt = 0;
       const lock = async () => {
-        lockRequestedAt = Date.now();
         const response = await command({ op: "set_control_lock", locked: true });
         locked = response.ok === true && response.control_locked === true;
       };
@@ -160,15 +158,26 @@ export function createSalusLink(url) {
         if (before?.control_locked !== true) throw new ControlConflict("STOP_UNCONFIRMED");
       }
       if (!locked) throw new ControlConflict("STOP_UNCONFIRMED");
+      // The WebSocket lock fences operators but does not release the ROS
+      // manual arbiter. Keep the brake and lock ahead of the release.
+      if (before.control_locked === false || before.manual_enabled === true) {
+        const release = await command({ op: "set_manual_mode", enabled: false }, signal);
+        if (release.op !== "ack" || release.request !== "set_manual_mode" ||
+            release.ok !== true || release.enabled_after === true) {
+          throw new ControlConflict("STOP_UNCONFIRMED");
+        }
+      }
       while (!signal.aborted) {
-        const state = latest(lockRequestedAt);
+        if (socket !== link || link.readyState !== WebSocket.OPEN) throw new ControlConflict("SALUS_UNAVAILABLE");
+        const state = await command({ op: "get_state" }, signal);
+        if (state.op !== "state" || state.ok === false) throw new ControlConflict("STOP_UNCONFIRMED");
         const route = state?.route_mission;
         const patrol = state?.patrol_mission;
-        if (state?.goal_active === false && (route?.active === false || route?.paused === true) &&
+        if (state.manual_enabled === false && state.goal_active === false && (route?.active === false || route?.paused === true) &&
             (patrol?.active === false || patrol?.paused === true) && state.control_locked === true) {
           return { locked: true, brakeSequenceComplete: true, missionQuiescent: true };
         }
-        await delay(100, undefined, { signal });
+        await delay(250, undefined, { signal });
       }
       throw new ControlConflict("STOP_UNCONFIRMED");
     },

@@ -1,0 +1,29 @@
+# Salida del mando manual · Cockpit #75
+
+Investigación del 21/12/2026 sobre `main` en `63d3a98`. [Seguimiento](https://github.com/Seguridad-Autonoma/cockpit/issues/75).
+
+## Evidencia y límites
+
+El operador informó una salida breve con ROS `87186e0` y ESP32 `89e9c613`. El puente y ROS mostraban `manual_enabled=true`, `drive_enabled=false`, fuente NONE y 0 m/s. La parada remota completó la cancelación. No se informó movimiento imprevisto. En `b487d63` y `9aec94e6` se observó reposo en manual sin constancia de salida. Faltan la traza del cliente y la secuencia de sesiones del incidente para atribuirle una causa.
+
+Se reprodujeron fallos independientes en Cockpit.
+
+- En la prueba de transferencia con servidor de Cockpit y WebSocket de SALUS simulado, el servidor habilitaba manual para frenar y bloqueaba la sesión sin pedir la salida. La aserción final esperaba falso y recibió verdadero. El bloqueo de la sesión en `websocket_server.py` cambia la autorización. El árbitro de navegación conserva el modo hasta la desactivación explícita. Una sesión espectadora por sí sola no tiene permiso de conducción.
+- En la prueba de maniobra breve faltaba la consigna cero antes de la salida. El bucle podía seguir transmitiendo hasta el acuse. La interfaz copiaba la intención al estado del rover y elegía la acción del botón por el estado local. El dispatcher admitía acuses por nombre aunque no coincidiera el ID.
+- Al inyectar `manual_control.enabled=true` en una segunda sesión, esta emitía una consigna sin adquisición local. La telemetría actual usa `manual_enabled`. Una consigna por sí sola no habilita el árbitro.
+- Se ejecutaron por separado el códec Python y la clase pura `CommandArbiter` de ambos commits ROS con tipos de mensajes simulados. A los 500 ms el watchdog de 400 ms produjo cero con manual todavía activo. Tras desactivar, el árbitro borró orden y marca de tiempo e ignoró una orden tardía. No se ejecutaron nodos ROS, DDS ni hardware.
+
+## Secuencias verificables
+
+1. Enviar `set_manual_mode(true)`, recibir el acuse correspondiente y mantener W brevemente. Al pedir la salida se corta el bucle, se limpian las entradas y se envía cero lineal y angular conservando el freno si estaba pulsado. Se solicita `set_manual_mode(false)` sin esperar el acuse de la consigna.
+2. Cockpit genera un ID de modo por solicitud. El proxy asigna un UUID al tramo SALUS y restituye el ID original al responder. El cliente exige `ack`, operación e ID coincidentes, éxito y ausencia de contradicción en `enabled_after`. Solicita `get_state` y espera un `manual_enabled=false` recibido después del acuse en estado o telemetría. El límite es de cinco segundos para el acuse y otros cinco para el estado. Si falta confirmación, no se arranca la misión ni se recupera el bucle. Se puede reintentar. Un estado posterior activo se señala en español.
+3. Al reconectar se descartan las entradas y los acuses anteriores no conceden control local. Una nueva pulsación es necesaria. Las pestañas Manual y Auto del móvil seleccionan vistas. El botón de desactivación aparece en ambas. La parada remota conserva su solicitud independiente.
+4. En el traspaso con frenado se mantienen el segundo de freno y el bloqueo. Antes de conceder control se pide la salida y se consulta el estado con un ID nuevo. Si ROS sigue en manual o faltan las condiciones de bloqueo y misión en reposo, la transferencia no se completa. La opción de preservar una ruta autónoma conserva su verificación previa.
+
+Ejecutar `npm run build`, `npm run test` y `npm run test:auth`. Las regresiones están en `manualExit.test.ts`, `navigationSidebar.test.tsx`, `services.test.ts`, `keybindingHost.test.tsx`, `identity.integration.mjs` y `roverControl.test.mjs`.
+
+Queda validar en simulación integral con el puente ROS y dos navegadores, registrando tiempos, ambos identificadores del proxy, acuse, estado de navegación y consigna final. El orden de recepción de la telemetría no acredita por sí solo el instante de muestreo ROS. La prueba local no demuestra entrega física de la consigna ni autoriza un ensayo real.
+
+## Resultado local
+
+Compilación web correcta. En dos ejecuciones de la suite con los valores predeterminados, cámara y admisión GNSS excedieron 5 s. Con `npm run test -- --maxWorkers=3 --minWorkers=1 --testTimeout=15000` pasaron los 59 archivos, con 315 pruebas aprobadas y una omitida. Las 21 pruebas de `npm run test:auth` pasaron, incluida la restitución del ID ante dos clientes con el mismo identificador y respuestas invertidas. Sin Tauri ni cambios en ROS.

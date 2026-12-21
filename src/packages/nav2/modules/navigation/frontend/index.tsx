@@ -1,3 +1,4 @@
+import { manualWarning, needsManualRelease } from "./manualStatus";
 import { localizationRejection, startBlockedEvent } from "../localizationStatus";
 import { isHostBridgeAvailable } from "../../../../../platform/host/bridge";
 import { MissionAlertSound } from "./MissionAlertSound";
@@ -275,8 +276,8 @@ function buildNavigationStatus(
 
   if (state.manualMode || state.manualDisablePending) {
     return {
-      title: state.manualDisablePending ? "Leaving manual control" : "Manual control",
-      detail: routeMission.paused ? "Route paused" : "Operator control",
+      title: state.manualDisablePending ? "Salida del mando pendiente" : "Control manual",
+      detail: routeMission.paused ? "Ruta pausada" : "Control del operador",
       tone: "manual",
       progressPct,
       showProgress: expandedCount > 0,
@@ -1114,7 +1115,6 @@ export function NavigationSidebarPanel({ runtime, mobileSection, routeSelectionD
         : "Patrulla lista.";
   const routeStartDisabled = startBlocked || patrolProfileConfigured || wps < 2;
   const patrolStartDisabled = startBlocked || !patrolReady;
-  const goalModeSelected = navState.goalMode;
   const navigationProfileLocked =
     navState.controlLocked ||
     navigationProfilePending ||
@@ -1125,7 +1125,7 @@ export function NavigationSidebarPanel({ runtime, mobileSection, routeSelectionD
     patrolMission.phase === "return_connector" ||
     patrolMission.phase === "return_pending" ||
     patrolMission.phase === "loop_main";
-  const manualModeSelected = navState.manualMode && !goalModeSelected;
+  const manualModeSelected = needsManualRelease(navState);
   const connectionStatusClassName = joinClassNames(
     "status-pill",
     "nav-sidebar-status-pill",
@@ -1467,24 +1467,25 @@ export function NavigationSidebarPanel({ runtime, mobileSection, routeSelectionD
       <fieldset className="nav-spectator-controls" disabled={spectator}>{missionSection}</fieldset>
 
       {/* ── CONTROL MANUAL ─────────────────────────────────────────── */}
+      {manualWarning(navState) && <p role="status">{manualWarning(navState)}</p>}
       <NavSidebarCollapsibleSection title="CONTROL MANUAL" className="nav-sidebar-control-section nav-sidebar-manual-section">
         <fieldset className="nav-spectator-controls" disabled={spectator}>
         <button
           type="button"
           className={joinClassNames("ncb-wide", "nav-manual-mode-btn", "send-btn", manualModeSelected && "active")}
           title={navState.controlLocked ? lockReasonText : "Modo manual (tecla F)"}
-          disabled={navState.controlLocked}
+          disabled={navState.controlLocked || navState.manualDisablePending || navState.manualEnablePending}
           onClick={async () => {
-            const next = !navState.manualMode;
+            const next = !manualModeSelected;
             try {
               await navService.setManualMode(next);
-                emitInfo(next ? "Modo manual activado" : "Modo manual desactivado");
+              emitInfo(next ? "Modo manual activado" : "Modo manual desactivado");
             } catch (error) {
-              emitError(`Manual mode failed: ${String(error)}`);
+              emitError(`Error al cambiar el mando: ${String(error)}`);
             }
           }}
         >
-          <ButtonFace icon={<NavGlyph kind="manual" />} label="MANUAL" meta={manualModeSelected ? "Activado" : "Desactivado"} />
+          <ButtonFace icon={<NavGlyph kind="manual" />} label="MANUAL" meta={navState.manualDisablePending ? "Saliendo…" : manualModeSelected ? "Desactivar" : "Activar"} />
         </button>
         <div className="nav-manual-range-stack">
           {operatorUser ? <OperatorSpeedRange state={navState} onChange={(value) => navService.setManualLinearSpeed(value)} /> : <ManualRangeControl
@@ -2808,8 +2809,16 @@ function registerCommands(
 
   ctx.commands.register(
     { id: NavigationCommands.toggleGoalMode, title: "Toggle Goal Mode", category: "Navigation" },
-    () => {
-      const enabled = navigationService.toggleGoalMode();
+    async () => {
+      let enabled: boolean;
+      try {
+        enabled = await navigationService.toggleGoalMode();
+      } catch (error) {
+        ctx.eventBus.emit("console.event", {
+          level: "error", text: `No se pudo cambiar de modo: ${String(error)}`, timestamp: Date.now()
+        });
+        return;
+      }
       ctx.eventBus.emit("console.event", {
         level: "info",
         text: enabled ? "Goal mode enabled (hotkey)" : "Goal mode disabled (hotkey)",
@@ -2821,17 +2830,17 @@ function registerCommands(
   ctx.commands.register(
     { id: NavigationCommands.toggleManualMode, title: "Toggle Manual Mode", category: "Navigation" },
     () => {
-      const current = navigationService.getState().manualMode;
+      const current = needsManualRelease(navigationService.getState());
       void navigationService.setManualMode(!current).then(() => {
         ctx.eventBus.emit("console.event", {
           level: "info",
-          text: !current ? "Manual mode enabled (hotkey)" : "Manual mode disabled (hotkey)",
+          text: !current ? "Modo manual activado" : "Modo manual desactivado",
           timestamp: Date.now()
         });
       }).catch((error: unknown) => {
         ctx.eventBus.emit("console.event", {
           level: "error",
-          text: `Manual mode hotkey failed: ${String(error)}`,
+          text: `Error al cambiar el mando: ${String(error)}`,
           timestamp: Date.now()
         });
       });
@@ -2884,7 +2893,7 @@ function registerCommands(
     { id: NavigationCommands.dismissEscape, title: "Dismiss (Escape)", category: "Navigation" },
     () => {
       if (navigationService.getState().goalMode) {
-        navigationService.toggleGoalMode();
+        void navigationService.toggleGoalMode();
         ctx.eventBus.emit("console.event", {
           level: "info",
           text: "Goal mode disabled (Esc)",
@@ -2932,15 +2941,15 @@ function registerCommands(
   ctx.keybindings.register({ key: "q", commandId: NavigationCommands.openLiveNavWindow, source: "default" });
   ctx.keybindings.register({ key: "i", commandId: NavigationCommands.openInfoModal, source: "default", when: "!modalOpen" });
   ctx.keybindings.register({ key: "e", commandId: NavigationCommands.swapWorkspace, source: "default", when: "!modalOpen" });
-  ctx.keybindings.register({ key: "f", commandId: NavigationCommands.toggleManualMode, source: "default", when: "!modalOpen" });
-  ctx.keybindings.register({ key: "m", commandId: NavigationCommands.toggleManualMode, source: "default", when: "!modalOpen" });
+  ctx.keybindings.register({ key: "f", commandId: NavigationCommands.toggleManualMode, repeat: false, source: "default", when: "!modalOpen" });
+  ctx.keybindings.register({ key: "m", commandId: NavigationCommands.toggleManualMode, repeat: false, source: "default", when: "!modalOpen" });
   ctx.keybindings.register({ key: "z", commandId: NavigationCommands.saveCurrentPoseWaypoint, source: "default", when: "!modalOpen" });
   ctx.keybindings.register({ key: "-", commandId: NavigationCommands.toggleCameraZoom, source: "default", when: "!modalOpen" });
-  ctx.keybindings.register({ key: "w", commandId: NavigationCommands.manualKeyWDown, source: "default", when: "!modalOpen" });
-  ctx.keybindings.register({ key: "a", commandId: NavigationCommands.manualKeyADown, source: "default", when: "!modalOpen" });
-  ctx.keybindings.register({ key: "s", commandId: NavigationCommands.manualKeySDown, source: "default", when: "!modalOpen" });
-  ctx.keybindings.register({ key: "d", commandId: NavigationCommands.manualKeyDDown, source: "default", when: "!modalOpen" });
-  ctx.keybindings.register({ key: "space", commandId: NavigationCommands.manualBrakeDown, source: "default", when: "!modalOpen" });
+  ctx.keybindings.register({ key: "w", commandId: NavigationCommands.manualKeyWDown, repeat: false, source: "default", when: "!modalOpen" });
+  ctx.keybindings.register({ key: "a", commandId: NavigationCommands.manualKeyADown, repeat: false, source: "default", when: "!modalOpen" });
+  ctx.keybindings.register({ key: "s", commandId: NavigationCommands.manualKeySDown, repeat: false, source: "default", when: "!modalOpen" });
+  ctx.keybindings.register({ key: "d", commandId: NavigationCommands.manualKeyDDown, repeat: false, source: "default", when: "!modalOpen" });
+  ctx.keybindings.register({ key: "space", commandId: NavigationCommands.manualBrakeDown, repeat: false, source: "default", when: "!modalOpen" });
   ctx.keybindings.register({ key: "w:up", commandId: NavigationCommands.manualKeyWUp, source: "default" });
   ctx.keybindings.register({ key: "a:up", commandId: NavigationCommands.manualKeyAUp, source: "default" });
   ctx.keybindings.register({ key: "s:up", commandId: NavigationCommands.manualKeySUp, source: "default" });

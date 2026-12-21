@@ -1,3 +1,4 @@
+import { needsManualRelease } from "../manualStatus";
 import { createPortal } from "react-dom";
 import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import type { NavigationService, NavigationState } from "../../service/impl/NavigationService";
@@ -100,7 +101,7 @@ export function MobileDrive({ service, state, enabled, blockReason, canEnable, o
   );
   return <>
     {!progressiveSteering && <h2>Manual</h2>}
-    {!progressiveSteering && !state.manualMode && <button type="button" disabled={!canEnable}
+    {!progressiveSteering && !needsManualRelease(state) && <button type="button" disabled={!canEnable}
       aria-describedby={blockReason ? "mobile-drive-block" : undefined} onClick={onManual}>Activar mando manual</button>}
     {blockReason && <p id="mobile-drive-block" role="status">{blockReason}</p>}
     <div ref={stick} className="mobile-stick" role="group" aria-label="Joystick de conducción" aria-disabled={!enabled}

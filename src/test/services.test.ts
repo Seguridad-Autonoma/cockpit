@@ -58,7 +58,9 @@ describe("services", () => {
   it.each(["route", "patrol"] as const)("starts a %s only after the Rover releases manual mode", async (kind) => {
     let confirmRelease!: (ack: { op: string; ok: boolean }) => void;
     const requestMission = vi.fn().mockResolvedValue({ op: "ack", ok: true, preparation_id: 7 });
+    let publish!: (message: Record<string, unknown>) => void;
     const dispatcher = {
+      subscribeState: (callback: typeof publish) => { publish = callback; },
       requestManualMode: vi.fn().mockResolvedValueOnce({ op: "ack", ok: true })
         .mockResolvedValueOnce({ op: "ack", ok: false, error: "Manual release rejected" })
         .mockImplementationOnce(() => new Promise((resolve) => { confirmRelease = resolve; })),
@@ -88,6 +90,9 @@ describe("services", () => {
     expect(service.getState().manualDisablePending).toBe(true);
     expect(requestMission).not.toHaveBeenCalled();
     confirmRelease({ op: "ack", ok: true });
+    await Promise.resolve();
+    expect(requestMission).not.toHaveBeenCalled();
+    publish({ manual_enabled: false });
     await starting;
     expect(service.getState().manualMode).toBe(false);
     expect(requestMission).toHaveBeenCalledOnce();
@@ -1248,7 +1253,7 @@ describe("services", () => {
     });
   });
 
-  it("toggles goal mode in NavigationService state", () => {
+  it("toggles goal mode in NavigationService state", async () => {
     const dispatcher = {
       requestGoal: vi.fn(),
       requestCancelGoal: vi.fn(),
@@ -1261,7 +1266,7 @@ describe("services", () => {
     };
     const service = new NavigationService(dispatcher as never);
     expect(service.getState().goalMode).toBe(false);
-    const next = service.toggleGoalMode();
+    const next = await service.toggleGoalMode();
     expect(next).toBe(true);
     expect(service.getState().goalMode).toBe(true);
   });
@@ -1338,7 +1343,9 @@ describe("services", () => {
   });
 
   it("runs manual command loop when keys are pressed", async () => {
+    let publish!: (message: Record<string, unknown>) => void;
     const dispatcher = {
+      subscribeState: (callback: typeof publish) => { publish = callback; },
       requestGoal: vi.fn(),
       requestCancelGoal: vi.fn(),
       requestManualMode: vi.fn<() => Promise<Nav2IncomingMessage>>().mockResolvedValue({
@@ -1372,13 +1379,18 @@ describe("services", () => {
     expect(Number(linearX)).toBeGreaterThan(0);
     expect(Number(angularZ)).toBeCloseTo(0.415, 3);
     expect(brake).toBe(false);
-    await service.setManualMode(false);
+    const exit = service.setManualMode(false);
+    await Promise.resolve();
+    publish({ manual_enabled: false });
+    await exit;
   });
 
   it("samples proportional joystick input and clears it on release and control lock", async () => {
     vi.useFakeTimers();
     try {
+      let publish!: (message: Record<string, unknown>) => void;
       const dispatcher = {
+        subscribeState: (callback: typeof publish) => { publish = callback; },
         requestManualMode: vi.fn().mockResolvedValue({ op: "ack", ok: true }),
         requestManualCommand: vi.fn().mockResolvedValue({ op: "ack", ok: true }),
         requestControlLock: vi.fn().mockResolvedValue({ op: "ack", ok: true })
@@ -1401,7 +1413,10 @@ describe("services", () => {
       await service.unlockControls();
       await service.setManualMode(true);
       expect(dispatcher.requestManualCommand).toHaveBeenLastCalledWith(0, 0, false);
-      await service.setManualMode(false);
+      const exit = service.setManualMode(false);
+      await Promise.resolve();
+      publish({ manual_enabled: false });
+      await exit;
     } finally {
       vi.useRealTimers();
     }

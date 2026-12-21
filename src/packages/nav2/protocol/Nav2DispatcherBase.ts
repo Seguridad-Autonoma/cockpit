@@ -96,6 +96,10 @@ export abstract class Nav2DispatcherBase extends DispatcherBase {
 
   private resolvePendingRequestId(message: Nav2IncomingMessage): string | null {
     const requestId = typeof message.requestId === "string" ? message.requestId.trim() : "";
+    if (message.request === "set_manual_mode" || this.pendingByRequestId.get(requestId)?.request === "set_manual_mode") {
+      return message.op === "ack" && message.request === "set_manual_mode" &&
+        this.pendingByRequestId.get(requestId)?.request === message.request ? requestId : null;
+    }
     if (requestId && this.pendingByRequestId.has(requestId)) {
       return requestId;
     }
@@ -127,6 +131,7 @@ export abstract class Nav2DispatcherBase extends DispatcherBase {
 
   private nextRequestId(op: string): string {
     this.sequence += 1;
+    if (op === "set_manual_mode") return `${this.id}.${op}.${crypto.getRandomValues(new Uint32Array(4)).join("-")}`;
     return `${this.id}.${op}.${Date.now()}.${this.sequence}`;
   }
 }

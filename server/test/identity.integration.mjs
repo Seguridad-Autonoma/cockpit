@@ -367,7 +367,17 @@ test("running server keeps a single SALUS socket through both handovers", { time
         assert.equal(request.angular_z, 0);
         brake++;
       }
-      if (request.op === "set_manual_mode") state.manual_enabled = request.enabled;
+      if (request.op === "get_state") {
+        peer.send(JSON.stringify({ ...state, client_req_id: request.client_req_id }));
+        return;
+      }
+      if (request.op === "set_manual_mode") {
+        if (!request.enabled) {
+          assert.equal(state.control_locked, true);
+          assert.ok(brake > 1);
+        }
+        state.manual_enabled = request.enabled;
+      }
       if (request.op === "set_control_lock") {
         assert.equal(request.locked, true);
         Object.assign(state, { control_locked: true, goal_active: false, route_mission: { active: false } });
@@ -424,6 +434,7 @@ test("running server keeps a single SALUS socket through both handovers", { time
     assert.ok(brake > 1);
     assert.equal(sockets, 1);
     assert.equal(state.control_locked, true);
+    assert.equal(state.manual_enabled, false);
 
     const thirdWs = session.connect("/operation/navigation?instance=" + third.id);
     clients.push(thirdWs);

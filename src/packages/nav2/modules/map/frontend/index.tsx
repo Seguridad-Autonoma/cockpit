@@ -2828,9 +2828,7 @@ function MapWorkspaceView({ runtime }: { runtime: ModuleContext }): JSX.Element 
   const batteryVoltageRaw = telemetrySnapshot?.robotStatus.batteryVoltageV;
   const batteryVoltageV =
     typeof batteryVoltageRaw === "number" && Number.isFinite(batteryVoltageRaw) ? batteryVoltageRaw : null;
-  const batteryPctRaw = telemetrySnapshot?.robotStatus.batteryPct;
-  const batteryPct =
-    typeof batteryPctRaw === "number" && Number.isFinite(batteryPctRaw) ? Math.max(0, Math.min(100, batteryPctRaw)) : null;
+  const batteryPct = telemetrySnapshot?.robotStatus.batteryPct ?? null;
   const batteryState = String(telemetrySnapshot?.robotStatus.batteryState ?? "");
   const batteryMissionState = String(telemetrySnapshot?.robotStatus.batteryMissionState ?? "");
   const batteryReturnHomeRecommended = telemetrySnapshot?.robotStatus.batteryReturnHomeRecommended ?? null;

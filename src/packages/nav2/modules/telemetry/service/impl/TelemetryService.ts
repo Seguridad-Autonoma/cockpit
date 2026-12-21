@@ -2,6 +2,24 @@ import type { RobotStatus } from "../../../navigation/dispatcher/impl/RobotDispa
 import type { RobotDispatcher } from "../../../navigation/dispatcher/impl/RobotDispatcher";
 import type { EventBus } from "../../../../../../core/events/eventBus";
 
+// Match the default battery_telemetry_stale_timeout_s in salus_control.
+const MAX_BATTERY_AGE_S = 3;
+const UNRELIABLE_BATTERY_STATES = new Set(["UNAVAILABLE", "STALE", "LINK_STALE", "SUSPECT"]);
+
+function batterySnapshot(status: RobotStatus): RobotStatus {
+  const result = { ...status };
+  const { batteryUpdatedAgeS: age, batteryPct: pct } = status;
+  if (age !== null && (age < 0 || age > MAX_BATTERY_AGE_S)) result.batteryState = "STALE";
+  if (!status.connected || status.batteryPresent === false ||
+      UNRELIABLE_BATTERY_STATES.has(result.batteryState.trim().toUpperCase())) {
+    result.batteryPct = null;
+    result.batteryVoltageV = null;
+  } else if (pct === null || !Number.isFinite(pct) || pct < 0 || pct > 100) {
+    result.batteryPct = null;
+  }
+  return result;
+}
+
 export interface TelemetryEvent {
   level: string;
   code?: string;
@@ -383,7 +401,7 @@ export class TelemetryService {
 
   getSnapshot(): TelemetrySnapshot {
     return {
-      robotStatus: { ...this.snapshot.robotStatus },
+      robotStatus: batterySnapshot(this.snapshot.robotStatus),
       robotPose: this.snapshot.robotPose ? { ...this.snapshot.robotPose } : null,
       cmdVelSafe: this.snapshot.cmdVelSafe,
       goalActive: this.snapshot.goalActive,

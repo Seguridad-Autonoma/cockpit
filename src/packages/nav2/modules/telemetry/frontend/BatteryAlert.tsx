@@ -5,8 +5,6 @@ import { OperatorNotice, useManualControl } from "../../../shared/OperatorNotice
 import { batteryChargeWarning } from "../../../shared/batteryCharge";
 import type { TelemetryService } from "../service/impl/TelemetryService";
 
-const UNRELIABLE_STATES = new Set(["UNAVAILABLE", "STALE", "LINK_STALE", "SUSPECT"]);
-
 export function BatteryAlert({ runtime }: { runtime: ModuleContext }): JSX.Element | null {
   const [alert, setAlert] = useState<{ tone: "warn" | "critical"; percentage: number } | null>(null);
 
@@ -21,10 +19,8 @@ export function BatteryAlert({ runtime }: { runtime: ModuleContext }): JSX.Eleme
     let connected = false;
     const stopConnection = connection.subscribe((state) => { connected = state.connected; });
     const stopTelemetry = telemetry.subscribeTelemetry(({ robotStatus }) => {
-      const { batteryPct, batteryPresent, batteryState } = robotStatus;
-      if (!connected || !robotStatus.connected || batteryPresent === false ||
-          UNRELIABLE_STATES.has(batteryState.trim().toUpperCase())) return;
-      if (batteryPct === null || !Number.isFinite(batteryPct) || batteryPct < 0 || batteryPct > 100) return;
+      const { batteryPct } = robotStatus;
+      if (!connected || batteryPct === null) return;
 
       const tone = batteryChargeWarning(batteryPct);
       if (tone === null) {

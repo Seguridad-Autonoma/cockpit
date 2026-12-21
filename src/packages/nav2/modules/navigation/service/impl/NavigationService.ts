@@ -3699,16 +3699,21 @@ export class NavigationService {
     if (typeof active !== "boolean") return;
     // Only a fresh ROS flag can complete a release. Observers never acquire the loop.
     if (telemetry?.manual_enabled === false) this.finishRelease?.();
-    const released = telemetry?.manual_enabled === false && !this.state.manualDisablePending;
+    // Compact telemetry can still contain the sample from before the enable ack.
+    // Stop locally on any inactive sample, but keep release armed until a full
+    // state confirms it. Never restart the loop from a later active sample.
+    const released = message.op === "state" && telemetry?.manual_enabled === false &&
+      !this.state.manualDisablePending;
     const dropLocal = !active && this.state.manualMode;
     if (active === this.state.robotManualEnabled && !dropLocal &&
         !(released && this.state.manualExitUnconfirmed)) return;
     this.state = { ...this.state, robotManualEnabled: active,
-      manualExitUnconfirmed: released ? false : this.state.manualExitUnconfirmed };
+      manualExitUnconfirmed: released ? false : dropLocal || this.state.manualExitUnconfirmed };
     if (dropLocal) {
       this.state = { ...this.state, manualMode: false };
       this.clearManualIntent();
       this.updateManualLoopLifecycle();
+      if (!released) void this.robotDispatcher.requestState().catch(() => undefined);
     }
     this.emit();
   }

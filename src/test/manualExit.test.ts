@@ -209,3 +209,23 @@ it("locking supersedes an in-flight activation even if its ack arrives last", as
   expect(a.service.getState()).toMatchObject({ controlLocked: true, manualMode: false });
   expect(a.wire.some(m => m.op === "set_manual_cmd")).toBe(false);
 });
+
+it("still releases on lock when a stale inactive sample follows the activation ack", async () => {
+  const a = session();
+  a.state(false);
+  const start = a.service.setManualMode(true);
+  a.ack();
+  await start;
+  a.receive({ op: "nav_telemetry", manual_enabled: false });
+  a.receive({ op: "nav_telemetry", manual_enabled: false });
+  expect(a.service.getState().manualMode).toBe(false);
+  const lock = a.service.lockControls();
+  const frame = a.wire.at(-1)!;
+  expect(a.modes().map(m => m.enabled)).toEqual([true, false]);
+  a.receive({ op: "ack", request: frame.op, client_req_id: frame.client_req_id, ok: true, control_locked: true });
+  a.ack();
+  await vi.advanceTimersByTimeAsync(0);
+  a.state(false);
+  await lock;
+  expect(a.service.getState()).toMatchObject({ controlLocked: true, robotManualEnabled: false });
+});

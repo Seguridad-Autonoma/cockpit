@@ -15,6 +15,9 @@ export interface TelemetrySnapshot {
     lat: number;
     lon: number;
     headingDeg: number;
+    visualCourseDeg?: number;
+    headingLabel?: string;
+    headingConfirmed?: boolean;
     receivedAtMs?: number;
   } | null;
   cmdVelSafe: string;
@@ -269,6 +272,7 @@ export class TelemetryService {
 
   constructor(private readonly robotDispatcher: RobotDispatcher, eventBus: EventBus) {
     this.robotDispatcher.subscribeRobotStatus((status) => {
+      if (!status.connected) this.applyHeading(null);
       this.snapshot = {
         ...this.snapshot,
         robotStatus: status
@@ -452,6 +456,31 @@ export class TelemetryService {
     };
   }
 
+  private heading = { headingConfirmed: false, headingLabel: "Rumbo pendiente · Sin confirmación GNSS", visualCourseDeg: undefined as number | undefined };
+
+  private applyHeading(value: unknown): void {
+    const guard = (value ?? {}) as Record<string, unknown>;
+    const floating = guard.rtk_float === true;
+    const course = guard.visual_course_deg;
+    const visualCourseDeg = floating && guard.reverse_pending === false && typeof course === "number" &&
+      Number.isFinite(course) && Math.abs(course) <= 180 ? course : undefined;
+    const headingConfirmed = !floating && guard.reverse_pending === false &&
+      guard.state === "TRACKING" && guard.heading_confirmed === true;
+    let headingLabel = "Rumbo pendiente · Sin confirmación GNSS";
+    if (guard.reverse_pending) headingLabel = "Rumbo pendiente · Esperando fin de reversa";
+    else if (visualCourseDeg !== undefined) headingLabel = "Rumbo estimado · FLOAT · Solo referencia manual";
+    else if (floating) headingLabel = "Rumbo pendiente · FLOAT · Falta un tramo recto válido o RTK fijo";
+    else if (headingConfirmed) headingLabel = "Rumbo confirmado";
+    else if (guard.state === "WAIT_HEADING") headingLabel = "Rumbo pendiente · Faltan 2 m en recta en hasta 2,5 s";
+    else if (guard.state === "ALIGNING") headingLabel = "Rumbo pendiente · Verificando alineación";
+    else if (guard.state === "FAULT") headingLabel = "Rumbo pendiente · Revisar falla de localización";
+    else if (guard.state) headingLabel = "Rumbo pendiente · Esperando posición y rumbo válidos";
+    this.heading = { headingLabel, headingConfirmed, visualCourseDeg };
+    if (this.snapshot.robotPose) this.snapshot = {
+      ...this.snapshot, robotPose: { ...this.snapshot.robotPose, ...this.heading }
+    };
+  }
+
   private applyPosePayload(raw: Record<string, unknown> | null): void {
     if (!raw) return;
     const lat = Number(raw.lat);
@@ -462,7 +491,8 @@ export class TelemetryService {
       robotPose: {
         lat,
         lon,
-        headingDeg: Number(raw.heading_deg ?? raw.headingDeg ?? 0),
+        ...this.heading,
+        headingDeg: Number(raw.heading_deg ?? raw.headingDeg ?? NaN),
         receivedAtMs: Date.now()
       }
     };
@@ -470,6 +500,7 @@ export class TelemetryService {
 
   private applyNavTelemetryPayload(raw: Record<string, unknown>): void {
     const payload = resolveNavTelemetryPayload(raw);
+    if ("gnss_guard" in payload || raw.op === "state") this.applyHeading(payload.gnss_guard);
     const allowLegacyAlias = isLegacyLockAliasMessage(raw);
     const mode = String(payload.mode ?? this.snapshot.robotStatus.mode);
     const hasBatteryPct = payload.battery_pct !== undefined || payload.batteryPct !== undefined;

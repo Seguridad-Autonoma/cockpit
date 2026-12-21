@@ -43,6 +43,28 @@ describe("camera minimap robot tracking", () => {
     act(() => dispatcher.handleIncoming({
       op: "robot_pose", robot_pose: { lat: -31.48, lon: -64.24, heading_deg: 45 }
     }, dispatcher.transportId));
+    expect(screen.getByText(/Rumbo pendiente/)).toBeInTheDocument();
+    const guard = (value: unknown) => act(() => dispatcher.handleIncoming({
+      op: "nav_telemetry", gnss_guard: value
+    }, dispatcher.transportId));
+    guard({ rtk_float: true, visual_course_deg: 1.4, reverse_pending: false });
+    expect(screen.getByText(/Rumbo estimado/)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: markerName })).toHaveStyle({ transform: "rotate(88.6deg)" });
+    vi.useFakeTimers();
+    try {
+      guard({ rtk_float: true, visual_course_deg: 2, visual_propagated: true, reverse_pending: false });
+      expect(screen.getByText(/IMU y odometría/)).toBeInTheDocument();
+      expect(screen.getByRole("img", { name: markerName })).toHaveStyle({ transform: "rotate(88deg)" });
+      expect(telemetry.getSnapshot().robotPose?.headingDeg).toBe(45);
+      act(() => { vi.advanceTimersByTime(1001); });
+      expect(screen.queryByRole("img", { name: markerName })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    guard(null);
+    expect(screen.queryByRole("img", { name: markerName })).toBeNull();
+    guard({ state: "TRACKING", heading_confirmed: true, reverse_pending: false });
+    expect(screen.getByText("Rumbo confirmado")).toBeInTheDocument();
     const marker = screen.getByRole("img", { name: markerName });
     expect(marker).toHaveStyle({ transform: "rotate(45deg)" });
     expect(marker.closest(".cv-rover-map-marker")?.previousElementSibling).toHaveClass("cv-rover-map-canvas");

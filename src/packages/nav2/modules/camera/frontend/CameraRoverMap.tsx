@@ -36,12 +36,14 @@ function RoverPosition({ pose }: { pose: RobotPose }): JSX.Element {
   }, [pose.lat, pose.lon]);
 
   // The non-interactive map follows the rover, so its center is the rover position.
-  const rotation = Number.isFinite(pose.headingDeg) ? 90 - pose.headingDeg : 90;
+  const heading = pose.visualCourseDeg ?? pose.headingDeg;
+  const pending = !Number.isFinite(heading) || (!pose.headingConfirmed && pose.visualCourseDeg === undefined);
+  const rotation = Number.isFinite(heading) ? 90 - heading : 90;
   return <div className="cv-rover-map-position">
     <div ref={element} className="cv-rover-map-canvas" />
-    <div className="cv-rover-map-marker">
+    <div className={`cv-rover-map-marker${pending ? " pending" : ""}`}>
       <img src={robotMarkerUrl} alt="Posición del rover en el mapa" draggable={false}
-        style={{ transform: `rotate(${rotation}deg)` }} />
+        style={{ visibility: pending ? "hidden" : "visible", transform: `rotate(${rotation}deg)` }} />
     </div>
   </div>;
 }
@@ -55,13 +57,14 @@ export function CameraRoverMap({ runtime, connected }: { runtime: ModuleContext;
       const valid = robotPose && Math.abs(robotPose.lat) <= 90 && Math.abs(robotPose.lon) <= 180;
       setPose((previous) => valid
         ? previous?.lat === robotPose.lat && previous?.lon === robotPose.lon &&
-          previous?.headingDeg === robotPose.headingDeg ? previous : robotPose
+          previous?.headingDeg === robotPose.headingDeg && previous?.visualCourseDeg === robotPose.visualCourseDeg &&
+          previous?.headingLabel === robotPose.headingLabel ? previous : robotPose
         : null);
     });
   }, [connected, runtime]);
 
   return <section className="cv-rover-map" aria-label="Minimapa del rover">
-    <header className="cv-grid-heading"><strong>Posición del rover</strong></header>
+    <header className="cv-grid-heading"><strong>Posición del rover</strong>{connected && pose && <small>{pose.headingLabel}</small>}</header>
     {connected && pose ? <RoverPosition pose={pose} /> :
       <div className="cv-rover-map-empty">{connected ? "Esperando posición del rover" : "Rover desconectado"}</div>}
   </section>;

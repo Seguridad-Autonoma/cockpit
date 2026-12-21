@@ -1726,9 +1726,10 @@ function LeafletMapCanvas({
     }
     const marker = robotMarkerRef.current.getElement()?.firstElementChild;
     if (marker instanceof HTMLElement) {
-      const heading = robotPose.headingDeg;
+      const heading = robotPose.visualCourseDeg ?? robotPose.headingDeg;
       const hasHeading = heading != null && Number.isFinite(heading);
-      marker.classList.toggle("no-heading", !hasHeading);
+      marker.classList.toggle("no-heading", !hasHeading || (!robotPose.headingConfirmed && robotPose.visualCourseDeg === undefined));
+      marker.classList.toggle("estimated", robotPose.visualCourseDeg !== undefined);
       marker.style.transform = `rotate(${normalizeYawDeg(90 - (hasHeading ? heading : 0))}deg)`;
     }
   }, [robotPose]);
@@ -3109,6 +3110,9 @@ function MapWorkspaceView({ runtime }: { runtime: ModuleContext }): JSX.Element 
 
   return (
     <div className="map-workspace-root map-html-root">
+      {telemetrySnapshot?.robotPose?.headingLabel && (
+        <span className="map-heading-status">{telemetrySnapshot.robotPose.headingLabel}</span>
+      )}
       {navigationState?.routeEditor.insertionAfterIndex !== null && navigationState?.routeEditor.insertionAfterIndex !== undefined ? (
         <div className="map-route-insertion-banner" role="status">
           <div>

@@ -123,3 +123,89 @@ it("disconnect overrides unlock grace and clears held commands before reconnect"
   await fresh;
   expect(a.wire.at(-1)).toMatchObject({ linear_x: 0, angular_z: 0 });
 });
+
+it("one session locks without toggling manual off after a brief maneuver", async () => {
+  const a = session();
+  const lockAck = (locked: boolean) => a.receive({
+    op: "ack", request: "set_control_lock", ok: true, control_locked: locked,
+    client_req_id: a.wire.filter(m => m.op === "set_control_lock").at(-1)?.client_req_id
+  });
+  a.service.applyLocalControlLock(true, "SIM");
+  const unlock = a.service.unlockControls();
+  lockAck(false);
+  await unlock;
+  const start = a.service.setManualMode(true);
+  a.ack();
+  await start;
+  a.state(true);
+  a.service.setManualKeyState("s", true);
+  a.service.setManualKeyState("a", true);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(a.wire.at(-1)?.linear_x).toBeLessThan(0);
+  a.service.setManualKeyState("s", false);
+  a.service.setManualKeyState("w", true);
+  expect(a.wire.at(-1)?.linear_x).toBeGreaterThan(0);
+  const offset = a.wire.length;
+  const locking = a.service.lockControls();
+  await vi.advanceTimersByTimeAsync(100);
+  lockAck(true);
+  await vi.advanceTimersByTimeAsync(100);
+  a.state(true);
+  expect(a.wire.slice(offset)).toMatchObject([
+    { op: "set_manual_cmd", linear_x: 0, angular_z: 0 },
+    { op: "set_manual_mode", enabled: false },
+    { op: "set_control_lock", locked: true }
+  ]);
+  expect(a.service.getState()).toMatchObject({ controlLocked: true, manualDisablePending: true });
+  a.ack();
+  await vi.advanceTimersByTimeAsync(0);
+  a.receive({ op: "state", control_locked: true, manual_enabled: false });
+  await locking;
+  expect(a.service.getState()).toMatchObject({ controlLocked: true, manualMode: false,
+    robotManualEnabled: false, manualDisablePending: false });
+  const again = a.service.unlockControls();
+  lockAck(false);
+  await again;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(a.modes().map(m => m.enabled)).toEqual([true, false]);
+  expect(a.wire.slice(offset + 1).some(m => m.op === "set_manual_cmd")).toBe(false);
+});
+
+it("locks even if release is rejected after the operator has let go of the keys", async () => {
+  const a = session();
+  const start = a.service.setManualMode(true);
+  a.ack();
+  await start;
+  a.state(true);
+  a.service.setManualKeyState("w", true);
+  a.service.setManualKeyState("w", false);
+  const locking = a.service.lockControls();
+  const lock = a.wire.at(-1)!;
+  expect(lock.op).toBe("set_control_lock");
+  a.receive({ op: "ack", request: "set_manual_mode", ok: false, error: "Rechazado",
+    client_req_id: a.modes().at(-1)!.client_req_id });
+  a.receive({ op: "ack", request: lock.op, ok: true, control_locked: true, client_req_id: lock.client_req_id });
+  await expect(locking).rejects.toThrow("Rechazado");
+  expect(a.service.getState()).toMatchObject({ controlLocked: true, manualMode: false,
+    robotManualEnabled: true, manualExitUnconfirmed: true });
+  const count = a.wire.length;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(a.wire).toHaveLength(count);
+});
+
+it("locking supersedes an in-flight activation even if its ack arrives last", async () => {
+  const a = session();
+  const activation = a.service.setManualMode(true);
+  const locking = a.service.lockControls();
+  const lock = a.wire.at(-1)!;
+  expect(a.modes().map(m => m.enabled)).toEqual([true, false]);
+  a.receive({ op: "ack", request: lock.op, ok: true, control_locked: true, client_req_id: lock.client_req_id });
+  a.ack();
+  await vi.advanceTimersByTimeAsync(0);
+  a.state(false);
+  await locking;
+  a.ack(a.modes()[0].client_req_id);
+  await expect(activation).rejects.toThrow("interrumpido");
+  expect(a.service.getState()).toMatchObject({ controlLocked: true, manualMode: false });
+  expect(a.wire.some(m => m.op === "set_manual_cmd")).toBe(false);
+});

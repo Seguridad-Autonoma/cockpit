@@ -2605,8 +2605,24 @@ export class NavigationService {
     }
   }
 
-  async lockControls(): Promise<void> {
-    await this.setControlLock(true);
+  private lockingControls = false;
+
+  async lockControls(releaseManual = true): Promise<void> {
+    if (this.lockingControls) throw new Error("Bloqueo en curso");
+    this.lockingControls = true;
+    try {
+      const active = this.state.manualMode || this.state.manualEnablePending ||
+        this.state.robotManualEnabled || this.state.manualExitUnconfirmed;
+      // Queue zero and release before the lease is locked. Never wait for
+      // their acknowledgements to send the lock, even on release failure.
+      const release = releaseManual && active && !this.state.manualDisablePending
+        ? this.setManualMode(false) : undefined;
+      const [lockResult, releaseResult] = await Promise.allSettled([this.setControlLock(true), release]);
+      if (lockResult.status === "rejected") throw lockResult.reason;
+      if (releaseResult.status === "rejected") throw releaseResult.reason;
+    } finally {
+      this.lockingControls = false;
+    }
   }
 
   async unlockControls(graceMs = 2000): Promise<void> {
@@ -3186,7 +3202,7 @@ export class NavigationService {
   }
 
   async setManualMode(enabled: boolean): Promise<void> {
-    if (this.state.manualDisablePending || this.state.manualEnablePending) {
+    if (this.state.manualDisablePending || (enabled && (this.state.manualEnablePending || this.lockingControls))) {
       throw new Error("Cambio de mando pendiente");
     }
     if (enabled && this.state.controlLocked) {
@@ -3525,7 +3541,7 @@ export class NavigationService {
   }
 
   setManualKeyState(key: keyof ManualKeysState, pressed: boolean): void {
-    if (pressed && (this.state.controlLocked || this.state.manualDisablePending ||
+    if (pressed && (this.lockingControls || this.state.controlLocked || this.state.manualDisablePending ||
       this.state.manualExitUnconfirmed || (!this.state.manualMode && this.state.robotManualEnabled))) return;
     const nextPressed = pressed === true;
     if (this.state.manualKeys[key] === nextPressed) return;
@@ -3544,7 +3560,7 @@ export class NavigationService {
   }
 
   setManualBrakeHeld(pressed: boolean): void {
-    if (pressed && (this.state.controlLocked || this.state.manualDisablePending ||
+    if (pressed && (this.lockingControls || this.state.controlLocked || this.state.manualDisablePending ||
       this.state.manualExitUnconfirmed || (!this.state.manualMode && this.state.robotManualEnabled))) return;
     const nextPressed = pressed === true;
     if (this.state.manualBrakeHeld === nextPressed) return;
@@ -3599,7 +3615,7 @@ export class NavigationService {
       lastStatus: locked ? "Controls locked" : "Controls unlocked"
     };
     if (locked) {
-      this.interruptManualControl();
+      if (!this.state.manualDisablePending) this.interruptManualControl();
       this.clearManualIntent();
       this.updateManualLoopLifecycle();
     }
@@ -3659,7 +3675,7 @@ export class NavigationService {
       unlockGraceUntilMs: nextUnlockGraceUntilMs
     };
     if (nextLocked) {
-      this.interruptManualControl();
+      if (!this.state.manualDisablePending || nextReason === "DISCONNECTED") this.interruptManualControl();
       this.clearManualIntent();
       this.updateManualLoopLifecycle();
     }

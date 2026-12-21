@@ -27,3 +27,15 @@ Queda validar en simulación integral con el puente ROS y dos navegadores, regis
 ## Resultado local
 
 Compilación web correcta. En dos ejecuciones de la suite con los valores predeterminados, cámara y admisión GNSS excedieron 5 s. Con `npm run test -- --maxWorkers=3 --minWorkers=1 --testTimeout=15000` pasaron los 59 archivos, con 315 pruebas aprobadas y una omitida. Las 21 pruebas de `npm run test:auth` pasaron, incluida la restitución del ID ante dos clientes con el mismo identificador y respuestas invertidas. Sin Tauri ni cambios en ROS.
+
+## Actualización del operador · Una sola sesión
+
+La secuencia más probable según el operador fue desbloquear controles, activar manual, maniobrar brevemente y volver a bloquear sin pulsar Manual. No se requiere otra sesión para reproducir el síntoma. El traspaso descrito arriba es un caso independiente.
+
+En `2f104c7`, el botón enviaba solo `set_control_lock(true)`. Con W y giro mantenidos y 100 ms de demora simulada en el acuse, el dispatcher envió dos consignas adicionales a intervalos de 50 ms. Tras el acuse cesó el envío. Esto no demuestra que en campo se mantuvieran pulsadas las teclas ni que hubiese movimiento posterior.
+
+En una segunda prueba aislada se ejecutaron el códec, OperatorControlGuard, OperatorLease y CommandArbiter de `87186e0` y `b487d63`. Con una sola sesión A y mensajes simulados se desbloqueó, se activó manual (A-0) y se enviaron reversa con giro, avance y cero (A-1 a A-3). Al bloquear, la autorización rechazó nuevas consignas. El árbitro conservó manual activo y el watchdog produjo cero a los 500 ms. Al añadir la salida (A-4) antes de bloquear, ambos commits dieron bloqueo activo, manual inactivo y orden vacía. Los IDs son sintéticos.
+
+El botón de bloqueo de quien controla ahora corta el bucle y envía cero, salida y bloqueo en ese orden, sin esperar acuses para enviar el bloqueo. La confirmación de bloqueo y la del modo manual son independientes. Si falla la salida, el bloqueo se conserva y la interfaz avisa de la discrepancia. El espectador sigue limitado al bloqueo. Se cubre también una activación en vuelo y el desbloqueo posterior sin recuperar entradas. Falta verificar con ROS integrado y medir la latencia real del puente.
+
+Validación de esta actualización. Compilación web correcta tras regenerar la caché de TypeScript. Con los parámetros predeterminados y también con tres procesos, 59 archivos aprobados, 318 pruebas aprobadas y una omitida.

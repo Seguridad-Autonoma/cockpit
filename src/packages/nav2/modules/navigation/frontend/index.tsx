@@ -946,7 +946,7 @@ export function ControlLockToolbar({ runtime, hideLock = false, compact = false 
           setFailed(false);
           try {
             if (locked) await navigation.unlockControls();
-            else await navigation.lockControls();
+            else await navigation.lockControls(!spectator);
           } catch (error) {
             setFailed(true);
             runtime.eventBus.emit("console.event", {
@@ -960,7 +960,11 @@ export function ControlLockToolbar({ runtime, hideLock = false, compact = false 
         {pending ? (compact ? "Actualizando…" : "Actualizando controles…")
           : compact ? (locked ? "Desbloquear" : "Bloquear") : label}
       </button>
-      {failed && <span role="status">Cambio sin confirmar</span>}
+      {locked && navigationState.manualDisablePending
+        ? <span role="status">Controles bloqueados. Salida manual pendiente.</span>
+        : locked && navigationState.robotManualEnabled
+          ? <span role="status">Controles bloqueados. El rover sigue en modo manual.</span>
+          : failed && <span role="status">Cambio sin confirmar</span>}
       </>}
       {remoteStopEnabled && (
         <button

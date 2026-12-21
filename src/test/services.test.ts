@@ -1409,7 +1409,10 @@ describe("services", () => {
       expect(dispatcher.requestManualCommand).toHaveBeenLastCalledWith(0, 0, false);
 
       service.setManualJoystick(1, 0);
-      await service.lockControls();
+      const lock = service.lockControls();
+      await Promise.resolve();
+      publish({ manual_enabled: false });
+      await lock;
       await service.unlockControls();
       await service.setManualMode(true);
       expect(dispatcher.requestManualCommand).toHaveBeenLastCalledWith(0, 0, false);

@@ -50,6 +50,17 @@ describe("camera minimap robot tracking", () => {
     guard({ rtk_float: true, visual_course_deg: 1.4, reverse_pending: false });
     expect(screen.getByText(/Rumbo estimado/)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: markerName })).toHaveStyle({ transform: "rotate(88.6deg)" });
+    vi.useFakeTimers();
+    try {
+      guard({ rtk_float: true, visual_course_deg: 2, visual_propagated: true, reverse_pending: false });
+      expect(screen.getByText(/IMU y odometría/)).toBeInTheDocument();
+      expect(screen.getByRole("img", { name: markerName })).toHaveStyle({ transform: "rotate(88deg)" });
+      expect(telemetry.getSnapshot().robotPose?.headingDeg).toBe(45);
+      act(() => { vi.advanceTimersByTime(1001); });
+      expect(screen.queryByRole("img", { name: markerName })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
     guard(null);
     expect(screen.queryByRole("img", { name: markerName })).toBeNull();
     guard({ state: "TRACKING", heading_confirmed: true, reverse_pending: false });

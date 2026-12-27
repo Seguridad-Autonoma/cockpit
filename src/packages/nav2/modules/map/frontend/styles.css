@@ -7548,3 +7548,27 @@ input[type="range"]::-moz-range-track {
   font-weight: 600;
   line-height: 1.5;
 }
+
+.map-heading-status {
+  position: absolute;
+  z-index: 1000;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #131d2def;
+  color: white;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  pointer-events: none;
+}
+.robot-icon.estimated { outline: 2px dashed #ffbf47; border-radius: 50%; }
+.robot-icon.no-heading img { visibility: hidden; }
+.robot-icon.no-heading::after, .cv-rover-map-marker.pending::after {
+  content: "";
+  position: absolute;
+  inset: 30%;
+  background: #ffc35a;
+  border: 2px solid white;
+  border-radius: 50%;
+}

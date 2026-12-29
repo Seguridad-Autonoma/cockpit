@@ -64,6 +64,7 @@
 }
 
 .mobile-cockpit button:disabled { opacity: .5; }
+.mobile-cockpit .mobile-switches button[aria-pressed="true"]:hover,
 .mobile-cockpit button[aria-pressed="true"] { background: #d8f3ee; border-color: #238575; }
 .mobile-cockpit button:focus-visible, .mobile-cockpit select:focus-visible { outline: 2px solid #146c61; outline-offset: 1px; }
 .mobile-safety { overflow: hidden; }

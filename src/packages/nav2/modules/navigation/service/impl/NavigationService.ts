@@ -32,7 +32,10 @@ export interface NavigationProfileWaypointAction {
 export type WaypointAction = BrakeHoldWaypointAction | NavigationProfileWaypointAction;
 export type NavigationProfile = "urban" | "rural";
 
-export interface RouteMissionWaypoint extends GoalInput {}
+export interface RouteMissionWaypoint extends GoalInput {
+  /** Zero-based operator point, or -1 for an intermediate point from the executor. */
+  inputIndex?: number;
+}
 
 export interface PatrolMissionProfile {
   loopWaypoints: GoalInput[];
@@ -857,6 +860,36 @@ function parseRouteWaypoint(input: unknown): RouteMissionWaypoint | null {
   };
 }
 
+// GetRouteMissionState and GetPatrolMissionState send parallel arrays.
+// Reject a malformed segment as a unit so a missing coordinate cannot shift the target.
+function missionPoints(source: Record<string, unknown>, prefix: string): RouteMissionWaypoint[] {
+  const lats = source[prefix + "_lats"];
+  const lons = source[prefix + "_lons"];
+  const yaws = source[prefix + "_yaws_deg"];
+  const flags = source.mission_key_flags;
+  const indices = source.mission_input_indices;
+  const roles = source.mission_waypoint_roles;
+  const objects = source[prefix === "active" ? "active_chunk_waypoints" : prefix + "_waypoints"];
+  const parallel = Array.isArray(lats) && Array.isArray(lons);
+  if (parallel && lats.length !== lons.length) return [];
+  const entries = parallel ? lats : Array.isArray(objects) ? objects : [];
+  const points: RouteMissionWaypoint[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    if (parallel && (!Number.isFinite(lats[i]) || !Number.isFinite(lons[i]))) return [];
+    const point = parseRouteWaypoint(parallel ? {
+      lat: lats[i], lon: lons[i], yaw_deg: Array.isArray(yaws) ? yaws[i] : undefined,
+      role: prefix === "mission" && Array.isArray(roles) ? roles[i] : undefined
+    } : entries[i]);
+    if (!point || Math.abs(point.x) > 90 || Math.abs(point.y) > 180) return [];
+    if (prefix === "mission") {
+      if (Array.isArray(flags) && (flags[i] === false || flags[i] === 0)) point.inputIndex = -1;
+      else if (Array.isArray(indices) && Number.isSafeInteger(indices[i])) point.inputIndex = indices[i];
+    }
+    points.push(point);
+  }
+  return points;
+}
+
 function hasExplicitYaw(input: GoalInput): input is GoalInput & { yawDeg: number } {
   return input.yawDeg !== undefined && input.yawDeg !== null && Number.isFinite(Number(input.yawDeg));
 }
@@ -941,14 +974,8 @@ function parseRouteMissionState(message: Record<string, unknown>): RouteMissionS
     .find((entry): entry is Record<string, unknown> => entry !== null);
   if (!candidate) return null;
 
-  const missionWaypoints = Array.isArray(candidate.mission_waypoints)
-    ? candidate.mission_waypoints.map((entry) => parseRouteWaypoint(entry)).filter((entry): entry is RouteMissionWaypoint => entry !== null)
-    : [];
-  const activeChunkWaypoints = Array.isArray(candidate.active_chunk_waypoints)
-    ? candidate.active_chunk_waypoints
-        .map((entry) => parseRouteWaypoint(entry))
-        .filter((entry): entry is RouteMissionWaypoint => entry !== null)
-    : [];
+  const missionWaypoints = missionPoints(candidate, "mission");
+  const activeChunkWaypoints = missionPoints(candidate, "active");
   const status = String(candidate.status ?? "idle");
   const returnHomeRequested =
     candidate.return_home_requested === true || candidate.returnHomeRequested === true;
@@ -990,7 +1017,7 @@ function parseRouteMissionState(message: Record<string, unknown>): RouteMissionS
     inputWaypointCount: Number(candidate.input_waypoint_count ?? 0) || 0,
     expandedWaypointCount: Number(candidate.expanded_waypoint_count ?? 0) || 0,
     currentStartIndex: Number(candidate.current_start_index ?? 0) || 0,
-    currentTargetIndex: Number(candidate.current_target_index ?? 0) || 0,
+    currentTargetIndex: Number(candidate.current_target_index ?? candidate.current_start_index ?? 0) || 0,
     activeChunkSize: Number(candidate.active_chunk_size ?? activeChunkWaypoints.length) || 0,
     legSpacingM: Number(candidate.leg_spacing_m ?? 0) || 0,
     chunkSpanM: Number(candidate.chunk_span_m ?? 0) || 0,
@@ -1017,11 +1044,6 @@ function parsePatrolMissionState(message: Record<string, unknown>): PatrolMissio
     .find((entry): entry is Record<string, unknown> => entry !== null);
   if (!candidate || candidate.available === false) return null;
 
-  const parseWaypoints = (raw: unknown): RouteMissionWaypoint[] =>
-    Array.isArray(raw)
-      ? raw.map((entry) => parseRouteWaypoint(entry)).filter((entry): entry is RouteMissionWaypoint => entry !== null)
-      : [];
-
   return {
     preparationId: Number(candidate.preparation_id) || undefined,
     error: String(candidate.error ?? ""),
@@ -1041,10 +1063,10 @@ function parsePatrolMissionState(message: Record<string, unknown>): PatrolMissio
     missionId: String(candidate.mission_id ?? candidate.missionId ?? ""),
     status: String(candidate.status ?? "idle"),
     homeWaypoint: parseRouteWaypoint(candidate.home_waypoint),
-    loopWaypoints: parseWaypoints(candidate.loop_waypoints),
-    returnWaypoints: parseWaypoints(candidate.return_waypoints),
-    departWaypoints: parseWaypoints(candidate.depart_waypoints),
-    activeChunkWaypoints: parseWaypoints(candidate.active_chunk_waypoints)
+    loopWaypoints: missionPoints(candidate, "loop"),
+    returnWaypoints: missionPoints(candidate, "return"),
+    departWaypoints: missionPoints(candidate, "depart"),
+    activeChunkWaypoints: missionPoints(candidate, "active")
   };
 }
 
@@ -1487,7 +1509,9 @@ export class NavigationService {
       },
       routeMission: {
         ...this.state.routeMission,
-        missionWaypoints: this.state.routeMission.missionWaypoints.map((waypoint) => cloneGoal(waypoint)),
+        missionWaypoints: this.state.routeMission.missionWaypoints.map(point => ({
+          ...point, actions: point.actions?.map(action => ({ ...action }))
+        })),
         activeChunkWaypoints: this.state.routeMission.activeChunkWaypoints.map((waypoint) => cloneGoal(waypoint))
       },
       selectedWaypointIndexes: [...this.state.selectedWaypointIndexes],
@@ -2632,6 +2656,21 @@ export class NavigationService {
 
   async unlockControls(graceMs = 2000): Promise<void> {
     await this.setControlLock(false, graceMs);
+  }
+
+  // The next connection may be to a different robot. Keep mission interlocks
+  // intact while dropping the old coordinates until a new state arrives.
+  clearMissionGeometry(): void {
+    const { routeMission, patrolMission } = this.state;
+    if (!routeMission.missionWaypoints.length && !routeMission.activeChunkWaypoints.length &&
+        !patrolMission.loopWaypoints.length && !patrolMission.departWaypoints.length &&
+        !patrolMission.returnWaypoints.length && !patrolMission.activeChunkWaypoints.length) return;
+    this.state = {
+      ...this.state,
+      routeMission: { ...routeMission, missionWaypoints: [], activeChunkWaypoints: [] },
+      patrolMission: { ...patrolMission, loopWaypoints: [], departWaypoints: [], returnWaypoints: [], activeChunkWaypoints: [] }
+    };
+    this.emit();
   }
 
   applyLocalControlLock(locked: boolean, reason: string): void {

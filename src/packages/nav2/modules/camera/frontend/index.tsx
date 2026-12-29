@@ -1,4 +1,5 @@
 import { CameraBatteryFooter } from "./CameraBatteryFooter";
+import { mapRoute, type MapRoute } from "../../map/frontend/mapRoute";
 import { CameraRoverMap } from "./CameraRoverMap";
 import { CameraQualityButton } from "./CameraQualityButton";
 import { useCameraStreamConfig } from "../../../shared/cameraStreamQuality";
@@ -548,6 +549,7 @@ function CameraVisionWorkspaceView({ runtime, sweepEvents }: { runtime: ModuleCo
   }
   const [state, setState] = useState<CameraVisionState>(service.getState());
   const { config: cameraConfig } = useCameraStreamConfig(runtime);
+  const [route, setRoute] = useState<MapRoute | null>(null);
   const [mobileStartRequest, setMobileStartRequest] = useState(0);
   const [videoRequested, setVideoRequested] = useState(false);
   const [connectionState, setConnectionState] = useState<ConnectionState | null>(connectionService?.getState() ?? null);
@@ -566,6 +568,14 @@ function CameraVisionWorkspaceView({ runtime, sweepEvents }: { runtime: ModuleCo
 
   useEffect(() => service.subscribe((next) => setState(next)), [service]);
   useEffect(() => connectionService?.subscribe(setConnectionState), [connectionService]);
+  useEffect(() => {
+    if (!connectionState?.connected || !runtime.services.has(NAVIGATION_SERVICE_ID)) {
+      setRoute(null);
+      return;
+    }
+    return runtime.services.getService<NavigationService>(NAVIGATION_SERVICE_ID)
+      .subscribe(nav => setRoute(mapRoute(nav, true)));
+  }, [runtime, connectionState?.connected]);
   const robotConnected = isRealRobotConnected(connectionState);
   useEffect(() => {
     if (!robotConnected) {
@@ -711,7 +721,7 @@ function CameraVisionWorkspaceView({ runtime, sweepEvents }: { runtime: ModuleCo
           <div className="cv-secondary-grid">
             <SecondaryCameraTile enabled={robotConnected} startRequest={mobileStartRequest} title="Móvil" description="Secundaria · movimiento" config={cameraConfig} url={cameraConfig.mobileWebrtcUrl ?? ""} />
             <SecondaryCameraTile enabled={robotConnected} title="Reversa" description="Secundaria · vista trasera" config={cameraConfig} url={cameraConfig.reverseWebrtcUrl ?? ""} />
-            <CameraRoverMap runtime={runtime} connected={connectionState?.connected === true} />
+            <CameraRoverMap runtime={runtime} route={route} connected={connectionState?.connected === true} />
           </div>
         </section>
       </div>

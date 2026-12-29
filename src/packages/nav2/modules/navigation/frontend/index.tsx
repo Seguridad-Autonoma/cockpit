@@ -156,7 +156,7 @@ function formatRouteStatus(status: string): string {
   const normalized = normalizeRouteMissionStatus(status);
   if (!normalized || normalized === "idle") return "Listo";
   if (normalized === "route starting") return "Iniciando ruta";
-  if (normalized.startsWith("route active")) return "Ruta en marcha";
+  if (normalized === "active" || normalized.startsWith("route active")) return "Ruta en marcha";
   if (normalized === "route completed") return "Ruta completada";
   if (normalized === "route cancelled") return "Ruta cancelada";
   if (normalized === "route paused by manual takeover") return "Pausada por control manual";
@@ -1028,7 +1028,13 @@ export function NavigationSidebarPanel({ runtime, mobileSection, routeSelectionD
   const wps = navState.waypoints.length;
   const routeDirty = navState.routeEditor.dirty;
   const routeEmpty = !navState.routeEditor.activeRouteName && !routeDirty && wps === 0;
-  const routeName = navState.routeEditor.activeRouteName ?? (routeEmpty ? "Sin ruta seleccionada" : "Borrador");
+  const remoteRoute = connState.connected && (navState.routeMission.active || navState.routeMission.paused ||
+    navState.patrolMission.active || navState.patrolMission.phase === "paused");
+  const remoteCount = navState.routeMission.inputWaypointCount || navState.routeMission.missionWaypoints
+    .filter(point => point.inputIndex !== -1).length || navState.patrolMission.loopWaypoints.length;
+  const routeName = routeEmpty && remoteRoute ? "Recorrido del robot"
+    : navState.routeEditor.activeRouteName ?? (routeEmpty ? "Sin ruta seleccionada" : "Borrador");
+  const displayCount = routeEmpty && remoteRoute ? remoteCount : wps;
   const routeSaved = !routeDirty && Boolean(navState.routeEditor.activeRouteName);
   const routeSaveStatus = routeDirty ? "Cambios sin guardar" : routeSaved ? "Guardada en el robot" : "Sin guardar";
   const homeWaypointCount = navState.waypoints.filter((waypoint) => waypoint.role === "home").length;
@@ -1317,7 +1323,7 @@ export function NavigationSidebarPanel({ runtime, mobileSection, routeSelectionD
   const missionSection = (
       <NavSidebarCollapsibleSection
         title="MANEJO AUTOMÁTICO"
-        badge={<span className={joinClassNames("waypoint-badge", wps === 0 && "empty")}>{wps}</span>}
+        badge={<span className={joinClassNames("waypoint-badge", displayCount === 0 && "empty")}>{displayCount}</span>}
         compactSummaryLabel={routeEmpty ? routeName : `${routeName}, ${wps} ${wps === 1 ? "punto" : "puntos"}, ${routeSaveStatus}`}
         compactSummary={mobileSection ? undefined : (
           <span className="nav-sidebar-compact-mission">
@@ -2538,6 +2544,7 @@ function registerServices(
     if (!state.connected) {
       navigationService.setRemoteStopEnabled(false);
       navigationService.applyLocalControlLock(true, "DISCONNECTED");
+      navigationService.clearMissionGeometry();
     }
   });
   ctx.eventBus.on<{ packageId?: unknown; config?: unknown }>(CORE_EVENTS.packageConfigUpdated, (payload) => {

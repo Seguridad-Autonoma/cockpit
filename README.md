@@ -81,6 +81,19 @@ En el mapa, **Seguir al robot** mantiene su posición centrada mientras llegan
 nuevas coordenadas. Pulsa el botón de nuevo o arrastra el mapa para detener el
 seguimiento.
 
+**Ruta activa** muestra el recorrido que informa el robot en Mapa, en el
+minimapa de Cámara y en las dos vistas móviles. Funciona aunque la misión
+haya empezado en otra sesión. El amarillo marca el próximo punto numerado
+y el turquesa indica el recorrido previsto. En rutas sin bucle, la línea gris
+discontinua identifica los tramos anteriores según el avance de la misión.
+La línea une puntos planificados y puede diferir del camino que siga Nav2
+al evitar un obstáculo.
+
+Pulsa el indicador de ruta en el mapa principal para encuadrar el recorrido.
+En el móvil puedes alternar entre **Ver minimapa** y **Ver trasera**.
+**Vista previa** identifica los puntos del editor cuando no se está mostrando
+una misión del robot. **Sin trazado** indica que falta la geometría de la misión.
+
 Las acciones al llegar a un waypoint incluyen una pausa (`brake_hold`) y cambios
 de perfil rural o urbano. La pausa solicita su duración en segundos y envía
 `brake_pct: 100`; el perfil rural reduce la inflación del costmap sin desactivar

@@ -1,6 +1,6 @@
 import { useCameraStreamConfig } from "../../../shared/cameraStreamQuality";
 import { describeRouteBlock } from "../../navigation/blockedRouteStatus";
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "leaflet-draw";
@@ -22,6 +22,8 @@ import {
 import { getRouteMissionActivityState, normalizeRouteMissionStatus } from "../../navigation/routeMissionActivity";
 import type { SensorInfoService, SensorInfoState } from "../../navigation/service/impl/SensorInfoService";
 import type { TelemetrySnapshot } from "../../telemetry/service/impl/TelemetryService";
+import { mapRoute, type MapRoute } from "./mapRoute";
+import { RouteSummary, useRouteLayer } from "./RouteLayer";
 import { getBatteryPresentation } from "./batteryPresentation";
 import { getPatrolPresentation } from "./patrolPresentation";
 import { calculateProtractorAngleDeg, snapToCartesianAxis } from "./protractor";
@@ -609,6 +611,7 @@ function LeafletMapCanvas({
   interactive,
   goalMode,
   waypointSelectionMode,
+  route,
   waypoints,
   patrolMissionProfile,
   selectedWaypointIndexes,
@@ -638,6 +641,7 @@ function LeafletMapCanvas({
   interactive: boolean;
   goalMode: boolean;
   waypointSelectionMode: boolean;
+  route: MapRoute | null;
   waypoints: NavigationState["waypoints"];
   patrolMissionProfile: NavigationState["patrolMissionProfile"];
   selectedWaypointIndexes: number[];
@@ -1816,7 +1820,11 @@ function LeafletMapCanvas({
     };
   }, [goalMode, state.toolMode]);
 
-  return <div ref={hostRef} className="leaflet-host map-host-canvas" />;
+  useRouteLayer(mapRef, route, interactive ? "desktop" : "follow");
+  return <>
+    <div ref={hostRef} className="leaflet-host map-host-canvas" />
+    {interactive && route && <RouteSummary route={route} mapRef={mapRef} mobile={false} onFit={onStopFollowingRobot} />}
+  </>;
 }
 
 function CockpitMapCanvas({
@@ -2674,13 +2682,14 @@ function MapWorkspaceView({ runtime }: { runtime: ModuleContext }): JSX.Element 
     const pose = telemetrySnapshot?.robotPose;
     if (!pose) return;
     pendingCenterOnConnectRef.current = false;
+    if (navigationState?.routeMission.active || navigationState?.routeMission.paused || navigationState?.patrolMission.active) return;
     setCenterRequestKey((value) => value + 1);
     runtime.eventBus.emit("console.event", {
       level: "info",
       text: "Map auto-centered on robot after connect",
       timestamp: Date.now()
     });
-  }, [telemetrySnapshot?.robotPose, runtime.eventBus]);
+  }, [telemetrySnapshot?.robotPose, runtime.eventBus, navigationState?.routeMission.active, navigationState?.routeMission.paused, navigationState?.patrolMission.active]);
   useEffect(() => {
     return runtime.eventBus.on(NAV_EVENTS.swapWorkspaceRequest, () => {
       if (connectionState?.preset === "sim") return;
@@ -2706,6 +2715,8 @@ function MapWorkspaceView({ runtime }: { runtime: ModuleContext }): JSX.Element 
   const showVideo = cameraEnabled && videoRequested;
   const mapInteractive = mainIsMap;
   const mapToolsEnabled = mainIsMap;
+  const route = useMemo(() => navigationState ? mapRoute(navigationState, connectionState?.connected === true) : null,
+    [navigationState, connectionState?.connected]);
   const routeMission = navigationState?.routeMission ?? null;
   const routeMissionActivity = routeMission
     ? getRouteMissionActivityState(routeMission, telemetrySnapshot?.goalActive === true)
@@ -3145,7 +3156,8 @@ function MapWorkspaceView({ runtime }: { runtime: ModuleContext }): JSX.Element 
                 interactive={mapInteractive}
                 goalMode={navigationState?.goalMode === true}
                 waypointSelectionMode={navigationState?.waypointSelectionMode === true}
-                waypoints={navigationState?.waypoints ?? []}
+                route={route}
+                waypoints={route?.live ? [] : navigationState?.waypoints ?? []}
                 patrolMissionProfile={
                   navigationState?.patrolMissionProfile ?? {
                     loopWaypoints: [],
@@ -3231,7 +3243,8 @@ function MapWorkspaceView({ runtime }: { runtime: ModuleContext }): JSX.Element 
                 interactive={false}
                 goalMode={false}
                 waypointSelectionMode={false}
-                waypoints={navigationState?.waypoints ?? []}
+                route={route}
+                waypoints={[]}
                 patrolMissionProfile={
                   navigationState?.patrolMissionProfile ?? {
                     loopWaypoints: [],

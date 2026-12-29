@@ -1,3 +1,4 @@
+import { parseScene, type NavScene } from "../../liveScene";
 import { parseLocalization, type LocalizationStatus } from "../../localizationStatus";
 import { adjustLegacyManualUart } from "../legacyManualUart";
 import { accountStorage } from "../../../../../../core/config/accountStorage";
@@ -146,6 +147,7 @@ export interface ManualCommandInput {
 }
 
 export interface SnapshotData {
+  scene?: NavScene;
   mime: string;
   imageBase64: string;
   stamp: number;
@@ -3361,12 +3363,19 @@ export class NavigationService {
     }
   }
 
-  async requestSnapshot(): Promise<SnapshotData> {
-    const response = await this.robotDispatcher.requestSnapshot();
+  async requestSnapshot(previous?: NavScene | null): Promise<SnapshotData> {
+    const response = previous === undefined
+      ? await this.robotDispatcher.requestSnapshot()
+      : await this.robotDispatcher.requestSnapshot(previous?.revision ?? "");
     if (response.ok === false) {
       throw new Error(response.error ?? "Snapshot request failed");
     }
     const payload = ((response.payload as Record<string, unknown> | undefined) ?? response) as Record<string, unknown>;
+    if (payload.scene !== undefined) {
+      const scene = parseScene(payload.scene, previous);
+      return { scene, stamp: scene.stamp_ms, frameId: scene.local.frame, layers: {},
+        mime: "image/png", imageBase64: scene.local.png, imageSizeBytes: 0, width: 0, height: 0 };
+    }
     const snapshot: SnapshotData = {
       mime: String(payload.mime ?? "image/png"),
       imageBase64: String(payload.image_b64 ?? payload.imageBase64 ?? ""),

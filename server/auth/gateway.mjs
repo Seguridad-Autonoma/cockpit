@@ -21,6 +21,18 @@ const requestHeaders = ["accept", "content-type", "content-length", "range", "if
 const responseHeaders = ["content-type", "content-length", "content-range", "accept-ranges", "etag", "link"];
 const safeType = /^(application\/(json|sdp|trickle-ice-sdpfrag|octet-stream)(;|$)|(?:video|audio)\/|image\/(jpeg|png|webp)(;|$)|multipart\/x-mixed-replace(;|$))/i;
 
+// Even a compromised popup can request only a diagnostic snapshot.
+function liveRequest(data, binary) {
+  if (binary || data.length > 1024) return null;
+  try {
+    const { op, client_req_id, format, route_revision } = JSON.parse(data.toString());
+    if (op !== "get_nav_snapshot" || typeof client_req_id !== "string") return null;
+    return JSON.stringify({ op, client_req_id,
+      format: format === "layers-v1" ? format : undefined,
+      route_revision: typeof route_revision === "string" ? route_revision.slice(0, 24) : "" });
+  } catch { return null; }
+}
+
 export function createGateway(identity, env, control, salus) {
   const upstreams = new Map();
   for (const [name, [protocol, variable]] of Object.entries(routes)) {
@@ -178,9 +190,20 @@ export function createGateway(identity, env, control, salus) {
       try {
         identity.checkOrigin(req);
         const session = authorize(req);
-        const { upstream, name } = target(url, "ws");
-        const instanceId = control ? url.searchParams.get("instance") : null;
-        if (control) {
+        let { upstream, name } = target(url, "ws");
+        const live = control && name === "navigation" && url.searchParams.get("client") === "nav-live";
+        const instanceId = control && !live ? url.searchParams.get("instance") : null;
+        let parent;
+        const canView = id => {
+          try { return ["controller", "spectator"].includes(control.status(id, session.id).mode); }
+          catch { return false; }
+        };
+        if (live) {
+          parent = [...controlSockets.keys()].find(canView);
+          if (!parent || !salus) throw new HttpError(403, "Abrí primero el Rover en Cockpit.");
+          upstream = salus.liveDestination();
+          upstream.searchParams.set("client", "nav-live");
+        } else if (control) {
           if (name !== "navigation") throw new HttpError(403, "Canal operativo deshabilitado.");
           if (!instanceId || controlSockets.has(instanceId)) throw new HttpError(403, "Instancia inválida.");
           try {
@@ -258,6 +281,11 @@ export function createGateway(identity, env, control, salus) {
             backend.terminate();
           };
           const untrack = track(session, close);
+          if (live) {
+            const owner = controlSockets.get(parent);
+            owner.once("close", close);
+            client.once("close", () => owner.off("close", close));
+          }
           const queued = [];
           let queuedBytes = 0;
           backend.once("open", () => {
@@ -266,6 +294,11 @@ export function createGateway(identity, env, control, salus) {
             queued.length = 0;
           });
           function forward(data, binary) {
+            if (live) {
+              const request = liveRequest(data, binary);
+              if (!canView(parent) || !request) return close();
+              return backend.send(request);
+            }
             if (!instanceId) return backend.send(data, { binary });
             let authorized;
             try {
@@ -283,7 +316,13 @@ export function createGateway(identity, env, control, salus) {
               if (!identity.isLive(session) || destination.bufferedAmount > 16 * 1024 * 1024) return close();
               if (destination.readyState === WebSocket.OPEN) {
                 if (destination === backend) forward(data, binary);
-                else destination.send(data, { binary });
+                else if (live) {
+                  if (!canView(parent) || binary) return close();
+                  try {
+                    const message = JSON.parse(data.toString());
+                    if (message.op === "nav_snapshot" || message.op === "ack") destination.send(data, { binary });
+                  } catch { close(); }
+                } else destination.send(data, { binary });
               }
               else if (destination === backend && destination.readyState === WebSocket.CONNECTING) {
                 queuedBytes += data.length;

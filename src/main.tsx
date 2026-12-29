@@ -27,7 +27,7 @@ async function start(): Promise<void> {
   const managed = import.meta.env.VITE_COCKPIT_AUTH === "required";
   const mobile = isHostBridgeAvailable() ? null : mobileView(window.location.pathname);
   const intro = document.getElementById("cockpit-intro");
-  if (managed || mobile) intro?.remove();
+  if (managed || mobile || new URLSearchParams(location.search).get("view") === "nav-live") intro?.remove();
   else if (intro) {
     window.setTimeout(() => {
       intro.classList.add("done");

@@ -92,6 +92,7 @@ export function createSalusLink(url) {
   }
 
   return {
+    liveDestination: () => new URL(url),
     setDestination(destination) {
       const previous = socket;
       socket = undefined;

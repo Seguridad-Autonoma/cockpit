@@ -2570,6 +2570,7 @@ function registerServices(
   });
 
   connectionService.subscribe((connection) => {
+    if (connectionService.navLive) return;
     navigationService.setRouteLibraryConnection(connection.connected && !connection.connecting, ctx.env.wsUrl);
   });
 

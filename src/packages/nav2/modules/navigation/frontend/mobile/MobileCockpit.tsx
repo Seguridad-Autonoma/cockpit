@@ -1,6 +1,7 @@
 import { manualWarning, needsManualRelease } from "../manualStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModuleContext } from "../../../../../../core/types/module";
+import { mapRoute } from "../../../map/frontend/mapRoute";
 import { MobileMap } from "../../../map/frontend/MobileMap";
 import type { TelemetryService } from "../../../telemetry/service/impl/TelemetryService";
 import { CameraStreamSurface, type CameraStreamStatus } from "../../../../shared/CameraStreamSurface";
@@ -25,7 +26,9 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
   const [manual, setManual] = useState(true);
   const [brakeTarget, setBrakeTarget] = useState<HTMLDivElement | null>(null);
   const [cameraMain, setCameraMain] = useState(true);
-  const [rearInset, setRearInset] = useState(true);
+  const route = useMemo(() => mapRoute(nav, link.connected), [nav, link.connected]);
+  const [insetChoice, setRearInset] = useState<boolean | null>(null);
+  const rearInset = insetChoice ?? (!route?.live || nav.manualMode);
   const [showConnection, setShowConnection] = useState(false);
   const [frontStatus, setFrontStatus] = useState<CameraStreamStatus>();
   const [rearStatus, setRearStatus] = useState<CameraStreamStatus>();
@@ -147,7 +150,7 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
           <span className="mobile-overlay-label">Frontal{!robotConnected || !frontStatus?.connected ? " · Sin señal" : ""}</span>
         </div>
         {(!cameraMain || !rearInset) && <div className={cameraMain ? "mobile-inset mobile-inset-right" : "mobile-layer"}>
-          <MobileMap center={center} zoom={zoom} pose={pose} compact={cameraMain} route={cameraMain ? undefined : nav} />
+          <MobileMap center={center} zoom={zoom} pose={pose} compact={cameraMain} route={route} />
           {!pose && <span className="mobile-overlay-label">Sin posición</span>}
         </div>}
         {cameraMain && rearInset && <div className="mobile-inset mobile-inset-right">
@@ -156,7 +159,7 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
           <span className="mobile-overlay-label">Trasera{!robotConnected || !rearStatus?.connected ? " · Sin señal" : ""}</span>
         </div>}
         {cameraMain && <button type="button" className="mobile-inset-switch"
-          onClick={() => { setRearInset(value => !value); setRearStatus(undefined); }}>{rearInset ? "Ver minimapa" : "Ver trasera"}</button>}
+          onClick={() => { setRearInset(!rearInset); setRearStatus(undefined); }}>{rearInset ? "Ver minimapa" : "Ver trasera"}</button>}
       </section>
       <aside className="mobile-panel mobile-safety" aria-label={showConnection ? "Conexión" : "Seguridad"}>
         <div className="mobile-safety-content">

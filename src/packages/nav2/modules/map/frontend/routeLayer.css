@@ -1,0 +1,50 @@
+.leaflet-marker-icon.route-pin {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 2px solid #49f5cd;
+  color: white;
+  background: #0d3140;
+  box-shadow: 0 1px 5px #061921b3;
+  font: 700 12px/1 system-ui, sans-serif;
+}
+.route-pin.previous { border-color: #ced9e3; background: #42525f; }
+.route-pin.target {
+  background: #ffcb4b;
+  color: #152630;
+  border-color: white;
+  box-shadow: 0 0 0 4px #ffcb4b66, 0 1px 6px #061921cc;
+}
+.route-pin.small { font-size: 10px; }
+.map-canvas .route-summary, .mobile-scene .route-summary {
+  position: absolute;
+  z-index: 1001;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  left: 12px;
+  bottom: 12px;
+  white-space: nowrap;
+  color: white;
+  background: #10232fee;
+  border: 1px solid #ffffff50;
+  box-shadow: 0 2px 7px #00111d4d;
+  border-radius: 8px;
+  padding: 8px 11px;
+  font: 600 13px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+.route-summary svg { color: #49f5cd; }
+.route-summary span { color: #ffdb7b; border-left: 1px solid #ffffff40; padding-left: 8px; }
+.mobile-scene .route-summary {
+  left: auto;
+  right: 6px;
+  top: 6px;
+  bottom: auto;
+  min-height: 30px;
+  font-size: 11px;
+  gap: 5px;
+  padding: 5px 7px;
+}

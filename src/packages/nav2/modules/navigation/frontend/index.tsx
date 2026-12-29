@@ -1,5 +1,6 @@
 import { manualWarning, needsManualRelease } from "./manualStatus";
 import { localizationRejection, startBlockedEvent } from "../localizationStatus";
+import { MOBILE_PATH } from "./mobile/mobileRoutes";
 import { isHostBridgeAvailable } from "../../../../../platform/host/bridge";
 import { MissionAlertSound } from "./MissionAlertSound";
 import { useRoverAccessContext } from "./RoverAccessDialog";
@@ -2991,14 +2992,14 @@ export function createNavigationModule(): CockpitModule {
         renderCenter: () => <ControlLockToolbar runtime={ctx} />
       });
       if (!isHostBridgeAvailable()) {
-        ctx.commands.register({ id: "openMobile2", title: "Móvil 2" }, () => {
-          window.open("/movil-2", "_blank", "noopener,noreferrer");
+        ctx.commands.register({ id: "openMobile", title: "Móvil" }, () => {
+          window.open(MOBILE_PATH, "_blank", "noopener,noreferrer");
         });
         ctx.contributions.register({
-          id: "toolbar.mobile2",
+          id: "toolbar.mobile",
           slot: "toolbar",
-          label: "Móvil 2",
-          commandId: "openMobile2"
+          label: "Móvil",
+          commandId: "openMobile"
         });
       }
       registerSidebarPanels(ctx);

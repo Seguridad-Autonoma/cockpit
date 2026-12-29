@@ -1,5 +1,5 @@
 // Approximation of the deployed Rover's legacy /cmd_vel -> UART V2 mapping.
-// Only Móvil 2 uses it, pending a fix at the UART boundary.
+// Only the progressive mobile joystick uses it, pending a fix at the UART boundary.
 const STEERING_LIMIT_DEG = 30;
 const VELOCITY_DEADBAND_MPS = 0.1;
 const STATIONARY_REFERENCE_MPS = 0.75;

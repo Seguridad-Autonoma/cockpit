@@ -11,6 +11,7 @@ import { isRealRobotConnected, type ConnectionService } from "../../service/impl
 import type { NavigationService } from "../../service/impl/NavigationService";
 import { ControlLockToolbar, NavigationSidebarPanel } from "../index";
 import { useRoverAccessContext } from "../RoverAccessDialog";
+import { MOBILE_PATH, ORIGINAL_MOBILE_PATH } from "./mobileRoutes";
 import { MobileDrive } from "./MobileDrive";
 import "./mobile.css";
 
@@ -107,7 +108,7 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
 
   return <main className={progressiveSteering ? "mobile-cockpit mobile-cockpit-progressive" : "mobile-cockpit"}>
     <header className="mobile-status">
-      <strong>{progressiveSteering ? "Cockpit móvil 2" : "Cockpit móvil"}</strong>
+      <strong>{progressiveSteering ? "Cockpit móvil" : "Cockpit móvil original"}</strong>
       <span>{link.connected ? link.preset === "real" ? "Rover conectado" : "Simulación conectada" : "Sin enlace"}</span>
       {link.connected && battery !== null && <span>Batería {Math.round(battery)}%</span>}
       {access?.access?.mode === "spectator" ? <span>Espectador</span>
@@ -116,7 +117,7 @@ export function MobileCockpit({ runtime, progressiveSteering = false }: { runtim
         <button type="button" onClick={() => void toggleFullscreen()}>
           {fullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
         </button>
-        {progressiveSteering && <a href="/movil">Móvil original</a>}
+        {progressiveSteering ? <a href={ORIGINAL_MOBILE_PATH}>Móvil original</a> : <a href={MOBILE_PATH}>Móvil</a>}
         <a href="/">Vista completa</a>
       </div>
       {fullscreenError && <p className="mobile-fullscreen-error" role="status">{fullscreenError}</p>}

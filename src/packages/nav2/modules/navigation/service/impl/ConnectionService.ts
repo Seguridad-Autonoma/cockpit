@@ -142,6 +142,10 @@ export class ConnectionService {
     this.emit();
   }
 
+  get navLive(): boolean {
+    return this.clientProfile === "nav-live";
+  }
+
   setClientProfile(profile: string): void {
     this.clientProfile = profile.trim();
   }
@@ -225,7 +229,7 @@ export class ConnectionService {
       if (this.env.managed) {
         const path = preset === "real" ? "/operation/navigation" : "/operation/simulation";
         const url = new URL(path, this.env.wsUrl);
-        if (this.env.roverControlCsrf && !instanceId) throw new Error("La pestaña debe solicitar acceso al Rover.");
+        if (this.env.roverControlCsrf && !instanceId && this.clientProfile !== "nav-live") throw new Error("La pestaña debe solicitar acceso al Rover.");
         if (instanceId) url.searchParams.set("instance", instanceId);
         if (this.clientProfile) url.searchParams.set("client", this.clientProfile);
         this.env.wsUrl = url.href;
@@ -401,6 +405,7 @@ export class ConnectionService {
   }
 
   private persistPresetStorage(): void {
+    if (this.navLive) return;
     getStorageAdapter().setItem(
       CONNECTION_PRESET_STORAGE_KEY,
       JSON.stringify({

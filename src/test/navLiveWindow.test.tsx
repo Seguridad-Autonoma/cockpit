@@ -1,10 +1,7 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppRuntime } from "../core/types/module";
-import {
-  NAV_LIVE_REFRESH_MS,
-  NavLiveWindow
-} from "../packages/nav2/modules/navigation/frontend/NavLiveWindow";
+import { NAV_LIVE_REFRESH_MS, NavLiveWindow } from "../packages/nav2/modules/navigation/frontend/NavLiveWindow";
 import type { SnapshotData } from "../packages/nav2/modules/navigation/service/impl/NavigationService";
 
 function setVisibilityState(state: "visible" | "hidden"): void {
@@ -57,6 +54,7 @@ function createRuntime(requestSnapshot: ReturnType<typeof vi.fn>): AppRuntime {
     connect: vi.fn(() => Promise.resolve())
   };
   const navigation = {
+    stopControlHeartbeat: vi.fn(),
     getState: () => ({ lastSnapshot: null }),
     requestSnapshot
   };
@@ -90,7 +88,6 @@ describe("NavLiveWindow", () => {
   });
 
   afterEach(() => {
-    setVisibilityState("visible");
     vi.useRealTimers();
   });
 
@@ -130,7 +127,7 @@ describe("NavLiveWindow", () => {
       pending[1].reject(new Error("snapshot unavailable"));
       await Promise.resolve();
     });
-    expect(screen.getByText(/Trying simulation localhost:8766/)).toBeInTheDocument();
+    expect(screen.getByText(/snapshot unavailable/)).toBeInTheDocument();
     expect(screen.getByAltText("Nav2 live snapshot")).toHaveAttribute("src", "data:image/png;base64,AAA");
   });
 
@@ -206,7 +203,7 @@ describe("NavLiveWindow", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(vi.getTimerCount()).toBe(2);
+    expect(vi.getTimerCount()).toBe(1);
 
     unmount();
     expect(vi.getTimerCount()).toBe(0);
@@ -218,12 +215,67 @@ describe("NavLiveWindow", () => {
     expect(requestSnapshot).toHaveBeenCalledTimes(1);
   });
 
-  it("marks its separate connection as nav-live without acquiring control", () => {
+  it("marks its separate connection as nav-live without acquiring control", async () => {
     const requestSnapshot = vi.fn().mockResolvedValue(createSnapshot("AAA"));
     const runtime = createRuntime(requestSnapshot);
     render(<NavLiveWindow runtime={runtime} />);
+    await screen.findByAltText("Nav2 live snapshot");
 
     const connection = runtime.getService<{ setClientProfile: ReturnType<typeof vi.fn> }>("service.connection");
     expect(connection.setClientProfile).toHaveBeenCalledWith("nav-live");
+  });
+
+  it("keeps real selected after errors and suspends duplicate control polling", async () => {
+    vi.useFakeTimers();
+    const request = vi.fn().mockRejectedValue(new Error("Mapa vencido"));
+    const runtime = createRuntime(request);
+    render(<NavLiveWindow runtime={runtime} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2200);
+    });
+    const service = runtime.getService<{ setPreset: ReturnType<typeof vi.fn> }>("service.connection");
+    expect(service.setPreset.mock.calls).toEqual([["real"]]);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert")).toHaveTextContent("Mapa vencido");
+    expect(
+      runtime.getService<{ stopControlHeartbeat: ReturnType<typeof vi.fn> }>("service.navigation")
+        .stopControlHeartbeat
+    ).toHaveBeenCalledOnce();
+  });
+
+  it("holds the selected frame while new samples arrive and returns to the newest one", async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const request = vi.fn(async () => createSnapshot("img" + ++n));
+    render(<NavLiveWindow runtime={createRuntime(request)} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Anterior" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(screen.getByAltText("Nav2 live snapshot")).toHaveAttribute("src", "data:image/png;base64,img2");
+    fireEvent.click(screen.getByRole("button", { name: "Volver al vivo" }));
+    expect(screen.getByAltText("Nav2 live snapshot")).toHaveAttribute("src", "data:image/png;base64,img5");
+  });
+
+  it("slows after a delayed frame and recovers after a fast response", async () => {
+    vi.useFakeTimers();
+    const request = vi
+      .fn()
+      .mockResolvedValue(createSnapshot("next"))
+      .mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(() => resolve(createSnapshot("slow")), 850))
+      );
+    render(<NavLiveWindow runtime={createRuntime(request)} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1900);
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+    expect(request).toHaveBeenCalledTimes(3);
   });
 });

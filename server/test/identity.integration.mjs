@@ -355,7 +355,17 @@ test("running server keeps a single SALUS socket through both handovers", { time
     op: "state", control_owner: true, control_locked: false, manual_enabled: false,
     goal_active: true, route_mission: { active: true, paused: false }, patrol_mission: { active: false }
   };
-  upstream.on("connection", (peer) => {
+  upstream.on("connection", (peer, request) => {
+    if (request.url === "/?client=nav-live") {
+      peer.on("message", raw => {
+        const message = JSON.parse(raw.toString());
+        assert.equal(message.op, "get_nav_snapshot");
+        assert.equal(message.format, "layers-v1");
+        assert.equal(message.payload, undefined);
+        peer.send(JSON.stringify({ op: "nav_snapshot", client_req_id: message.client_req_id }));
+      });
+      return;
+    }
     sockets++;
     peer.send(JSON.stringify(state));
     peer.on("message", (data) => {
@@ -411,6 +421,15 @@ test("running server keeps a single SALUS socket through both handovers", { time
     const firstWs = driver.connect("/operation/navigation?instance=" + first.id);
     clients.push(firstWs);
     await once(firstWs, "message");
+    const viewer = driver.connect("/operation/navigation?client=nav-live");
+    clients.push(viewer);
+    await once(viewer, "open");
+    viewer.send(JSON.stringify({ op: "get_nav_snapshot", client_req_id: "q", format: "layers-v1",
+      payload: { op: "brake" } }));
+    assert.equal(JSON.parse((await once(viewer, "message"))[0]).client_req_id, "q");
+    viewer.send(JSON.stringify({ op: "brake" }));
+    await once(viewer, "close");
+    assert.equal(brake, 0);
     const second = await session.call(path + "open", "POST");
     assert.equal(second.canKeepRoute, true);
     const takeover = await session.call(path + "take", "POST", {

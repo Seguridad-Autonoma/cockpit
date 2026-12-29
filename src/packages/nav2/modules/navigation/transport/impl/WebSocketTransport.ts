@@ -44,6 +44,9 @@ export class WebSocketTransport implements Transport {
       throw new Error(`WebSocket transport '${this.id}' is disconnected (${this.connectedUrl || "unknown url"})`);
     }
     const outgoing = toNav2OutgoingMessage(packet);
+    if (this.isNavLive() && outgoing.op !== "get_nav_snapshot") {
+      throw new Error("Nav Live es de solo lectura");
+    }
     this.ws.send(JSON.stringify(encodeNav2Outgoing(outgoing)));
   }
 
@@ -82,7 +85,7 @@ export class WebSocketTransport implements Transport {
 
         // Managed control instances are released when their socket closes.
         // The next connection must negotiate a new instance through the UI.
-        if (!intentional && !this.ctx?.env.roverControlCsrf) {
+        if (!intentional && !this.ctx?.env.roverControlCsrf && !this.isNavLive()) {
           this.scheduleReconnect();
         }
       };
@@ -99,6 +102,10 @@ export class WebSocketTransport implements Transport {
 
       this.ws = socket;
     });
+  }
+
+  private isNavLive(): boolean {
+    return new URL(this.connectedUrl, "ws://localhost").searchParams.get("client") === "nav-live";
   }
 
   private scheduleReconnect(): void {

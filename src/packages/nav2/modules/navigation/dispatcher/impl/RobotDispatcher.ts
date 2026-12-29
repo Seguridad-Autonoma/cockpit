@@ -96,8 +96,9 @@ export class RobotDispatcher extends Nav2DispatcherBase {
     );
   }
 
-  async requestSnapshot(): Promise<Nav2IncomingMessage> {
-    return this.request("get_nav_snapshot", {}, { timeoutMs: 7000 });
+  async requestSnapshot(revision?: string): Promise<Nav2IncomingMessage> {
+    const options = revision === undefined ? {} : { format: "layers-v1", route_revision: revision };
+    return this.request("get_nav_snapshot", options, { timeoutMs: 7000 });
   }
 
   async requestSaveWaypointsFile(payload: {

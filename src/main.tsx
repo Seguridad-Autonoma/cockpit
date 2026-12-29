@@ -4,6 +4,7 @@ import { AppShell } from "./app/AppShell";
 import { VscodeWebviewShell, type CockpitWebviewSlot } from "./app/VscodeWebviewShell";
 import { bootstrapApp } from "./core/bootstrap/bootstrapApp";
 import { isHostBridgeAvailable } from "./platform/host/bridge";
+import { mobileView } from "./packages/nav2/modules/navigation/frontend/mobile/mobileRoutes";
 import { MobileCockpit } from "./packages/nav2/modules/navigation/frontend/mobile/MobileCockpit";
 import { NavLiveWindow } from "./packages/nav2/modules/navigation/frontend/NavLiveWindow";
 import { activateSession, loadSession, SessionGate } from "./packages/identity/SessionGate";
@@ -24,10 +25,9 @@ declare global {
 async function start(): Promise<void> {
   const root = ReactDOM.createRoot(document.getElementById("root")!);
   const managed = import.meta.env.VITE_COCKPIT_AUTH === "required";
-  const mobile2 = /^\/movil-2\/?$/.test(window.location.pathname);
-  const isMobile = !isHostBridgeAvailable() && (mobile2 || /^\/movil\/?$/.test(window.location.pathname));
+  const mobile = isHostBridgeAvailable() ? null : mobileView(window.location.pathname);
   const intro = document.getElementById("cockpit-intro");
-  if (managed || isMobile) intro?.remove();
+  if (managed || mobile) intro?.remove();
   else if (intro) {
     window.setTimeout(() => {
       intro.classList.add("done");
@@ -54,9 +54,9 @@ async function start(): Promise<void> {
   const isNavLiveWindow = params.get("view") === "nav-live";
   const slot = window.__COCKPIT_WEBVIEW_SLOT__ ?? "full";
   const useVscodeFullLayout = slot === "full" && isHostBridgeAvailable();
-  const content = isMobile ? (
+  const content = mobile ? (
         <>
-          <MobileCockpit runtime={runtime} progressiveSteering={mobile2} />
+          <MobileCockpit runtime={runtime} progressiveSteering={mobile === "progressive"} />
           <OperatorAlerts runtime={runtime} />
         </>
       ) : isNavLiveWindow ? (

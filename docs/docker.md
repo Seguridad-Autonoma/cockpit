@@ -17,6 +17,11 @@ El puerto se publica solo en este equipo.
 
 Publicado el 2026-10-22: https://rover.seguridadautonoma.com
 
+La barra de Cockpit abre [Móvil](https://rover.seguridadautonoma.com/movil)
+en `/movil`, con giro progresivo y freno en el panel Seguridad. La vista con
+giro digital sigue disponible en `/movil-original`. Actualizar los marcadores
+de `/movil-2` a `/movil`.
+
 - Cloudflare Tunnel existente: `Bot CSS` (`8a182973-237c-466c-9765-dc164c68c233`).
 - Conector Docker: `bot-ccs-cloudflared-1`.
 - Origen de la ruta: `http://host.docker.internal:5173`.
